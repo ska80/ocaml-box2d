@@ -1,0 +1,122 @@
+# Simulation API
+
+The following signatures are proposed interface fragments. They describe behavior and module
+boundaries, not a complete compilable interface.
+
+## World
+
+```ocaml
+module World : sig
+  type t
+  type config
+  val config : ?gravity:Vec2.t -> ?workers:int ->
+    ?sleep:bool -> ?continuous:bool -> unit -> config
+  val create : config -> t
+  val destroy : t -> unit
+  val with_world : config -> (t -> 'a) -> 'a
+  val token : t -> int64
+  val equal : t -> t -> bool
+  val step : t -> dt:float -> substeps:int -> unit
+end
+```
+
+SIM-01. Create definitions through `b2DefaultWorldDef`. Default to native gravity, sleep and
+continuous collision settings, with one worker.
+
+SIM-02. Accept a positive finite step duration and a positive representable substep count. Use a
+documented binding maximum of 64 substeps. Reject invalid values before simulation.
+
+SIM-03. Each call to `World.step` advances time once. It calls `b2World_Step` once. The binding does
+not accumulate time, schedule frames or interpolate rendering.
+
+SIM-04. Capture the event snapshot before a successful step returns. Increment a per-world step
+sequence after native advancement. If event capture fails, mark the world failed.
+
+SIM-05. Document the recommended starting configuration of 60 Hz and four substeps. Do not treat it
+as a fixed API limitation.
+
+## Bodies
+
+```ocaml
+module Body : sig
+  type t
+  type kind = Static | Kinematic | Dynamic
+  type config
+  val config : ?kind:kind -> ?position:Vec2.t ->
+    ?angle:float -> unit -> config
+  val create : World.t -> config -> t
+  val destroy : t -> unit
+  val position : t -> Vec2.t
+  val transform : t -> Transform.t
+  val set_transform : t -> Transform.t -> unit
+  val linear_velocity : t -> Vec2.t
+  val set_linear_velocity : t -> Vec2.t -> unit
+  val apply_force : t -> force:Vec2.t -> point:Vec2.t -> wake:bool -> unit
+  val apply_linear_impulse : t -> impulse:Vec2.t -> point:Vec2.t -> wake:bool -> unit
+  val token : t -> int64
+  val find : World.t -> int64 -> t option
+  val equal : t -> t -> bool
+end
+```
+
+SIM-06. Support body type, transform, velocity, force, impulse, torque, damping, gravity scale,
+motion locks, bullet mode, awake state and enabled state. Document native behavior for each body
+type.
+
+SIM-07. Make wake behavior explicit for forces and impulses. Distinguish local points from world
+points. Preserve native behavior for unsupported operations only if the interface documents the
+behavior.
+
+SIM-08. A manual transform change is not a native movement event. Applications must synchronize that
+change separately. The binding must not synthesize undocumented native events.
+
+SIM-09. Provide mass and inertia accessors. Use native mass recalculation rules when shapes
+change. Expose explicit mass recalculation where necessary.
+
+## Shapes
+
+```ocaml
+module Shape : sig
+  type t
+  type config
+  val config : ?density:float -> ?material:Material.t ->
+    ?filter:Filter.t -> ?sensor:bool ->
+    ?contact_events:bool -> ?sensor_events:bool ->
+    ?hit_events:bool -> unit -> config
+  val create : Body.t -> config -> Geometry.t -> t
+  val destroy : t -> unit
+  val body : t -> Body.t
+  val token : t -> int64
+  val find : World.t -> int64 -> t option
+  val equal : t -> t -> bool
+end
+```
+
+SIM-10. Create shapes with native default definitions. Expose event enable flags explicitly. Default
+these flags to the native values. Both shapes need sensor events enabled for sensor
+notifications. Contact and hit events require an enabled flag on at least one applicable shape.
+
+SIM-11. Support material, density and filter access and modification. Document when a native change
+invalidates contacts or changes body mass.
+
+## Joints
+
+SIM-12. Support distance, revolute, prismatic, weld, wheel and motor joints. Use distinct validated
+configuration types for each kind. Hide the common native definition layout.
+
+SIM-13. Use the 3.2 local-frame definitions. Expose collision permission, limits, motors and springs
+where the joint type supports them. Provide typed access to joint-specific operations.
+
+SIM-14. Validate both body handles, their common world and native joint constraints. Reject a joint
+between a body and itself. Document reference frames and angle units.
+
+SIM-15. Joint threshold events report a threshold crossing condition as defined by Box2D. They do
+not automatically destroy a joint. The application decides when to destroy it.
+
+## Batch operations
+
+SIM-16. Provide a reusable transform read buffer. Accept an ordered set of body tokens and write
+transforms in the same order. Validate all tokens and capacity before modifying output.
+
+SIM-17. The first release does not require a generic transactional command buffer. A later batch
+mutation API must specify validation, ordering and partial failure behavior before implementation.

@@ -1,0 +1,55 @@
+# Build and distribution
+
+## Build requirements
+
+BUILD-01. Use a Dune project with explicit opam dependencies and native C stubs. Target OCaml 5.5 or
+later within OCaml 5.x and Dune 3.25 or later.
+
+BUILD-02. Use `dune-configurator` and `pkg-config` to find Box2D. Do not hard-code include or
+library paths. Accept user search paths through the standard environment variables.
+
+BUILD-03. Require `pkg-config --modversion box2d` to report `3.2.0`. Reject the double-precision
+macro and mismatched version macros. Compile and link a probe against the public headers and
+library.
+
+BUILD-04. Verify the native runtime version through `b2GetVersion` from the public API before first
+world creation. Use `b2IsDoublePrecision` to reject a double-precision library. Reject a version
+mismatch. Test runtime substitution separately from configuration failure.
+
+BUILD-05. Do not download native dependencies during a Dune build. Use a preinstalled Box2D
+library. The README documents a source installation for the reference platform.
+
+BUILD-06. Support native executables and dynamically linked bytecode on the reference platform. Test
+a clean installation outside the source tree. Document loader search paths.
+
+BUILD-07. Use a single opam package and Dune library named `box2d`, with module `Box2d`. Review
+package name availability before publication. Do not claim that the package is registered until
+publication succeeds.
+
+BUILD-08. Pin native source tags and record the resolved commit in CI. Preserve upstream compiler
+settings for deterministic floating-point behavior. Record compiler and linker versions.
+
+## CI matrix
+
+| Job | Required for 0.1 |
+| --- | --- |
+| Linux x86-64, OCaml 5.5, GCC | Yes |
+| Linux x86-64, OCaml 5.5.2, GCC | Yes |
+| Linux x86-64, reference OCaml, Clang | Yes |
+| Linux native and bytecode consumer smoke tests | Yes |
+| Native assertions and sanitizer tests | Yes |
+| Wrong ABI and wrong version rejection | Yes |
+| Linux aarch64 and macOS | Optional qualification |
+| Windows | Deferred |
+
+BUILD-09. Run `dune build @all`, `dune runtest` and `dune build @install` in CI. Add explicit
+aliases for sanitizer and performance jobs. Keep performance jobs separate from ordinary unit tests.
+
+BUILD-10. Test shared library installation. Support static linking only after position-independent
+code and transitive library flags pass an independent build test.
+
+BUILD-11. Fail the build with a clear message when headers, libraries or versions are
+incompatible. Do not fall back to another Box2D version.
+
+BUILD-12. Add the project license before public release. MIT is the proposed license. Preserve
+upstream notices for any copied material.

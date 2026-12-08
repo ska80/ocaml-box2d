@@ -1,0 +1,36 @@
+# Specification index
+
+Version: 0.1 draft. Date: 2026-12-08. Status: proposed, not implemented.
+
+This specification defines the first release of OCaml Box2D. It defines the binding contract, not a
+new physics engine.
+
+## Documents
+
+| File | Scope |
+| --- | --- |
+| [00-scope.md](00-scope.md) | Goals, baseline, coverage and exclusions |
+| [01-architecture.md](01-architecture.md) | Layers, modules and native interface |
+| [02-lifecycle.md](02-lifecycle.md) | Ownership, identity and cleanup |
+| [03-runtime.md](03-runtime.md) | OCaml domains, native workers and C safety |
+| [04-math-geometry.md](04-math-geometry.md) | Units, numeric rules, shapes and filters |
+| [05-simulation.md](05-simulation.md) | Worlds, bodies, shapes and joints |
+| [06-events-buffers.md](06-events-buffers.md) | Events, bulk transfer and lifetime |
+| [07-queries-debug.md](07-queries-debug.md) | Spatial queries and debug data |
+| [08-errors.md](08-errors.md) | Validation, failures and recovery |
+| [09-determinism-integration.md](09-determinism-integration.md) | Replay and Lamplane integration |
+| [10-build-distribution.md](10-build-distribution.md) | Dune, ABI, packages and CI |
+| [11-testing-performance.md](11-testing-performance.md) | Tests, benchmarks and release criteria |
+| [12-roadmap.md](12-roadmap.md) | Milestones and evidence |
+| [13-references.md](13-references.md) | Primary sources and open decisions |
+
+## Reading rules
+
+Requirements use stable IDs such as `LIFE-01`. The word must identifies a requirement. Examples and
+provisional performance targets do not establish measured results.
+
+The tagged Box2D headers define native behavior and signatures. These documents define the stricter
+OCaml contract. If the two conflict, stop and record the difference before implementation.
+
+The initial API examples are proposals. Final signatures belong in the public `.mli` files. Update
+the specification when a signature changes a contract.

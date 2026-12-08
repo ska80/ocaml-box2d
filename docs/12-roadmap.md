@@ -1,0 +1,67 @@
+# Implementation roadmap
+
+Each milestone must produce working code, public interfaces and evidence. Do not mark a milestone
+complete from a plan alone.
+
+## M0: Build foundation
+
+- Create the Dune project, opam metadata and private C stub library.
+- Implement native discovery, the ABI probe and runtime version validation.
+- Add CI, a minimal native and bytecode consumer, and the coverage matrix.
+
+Exit gate: BUILD-01 through BUILD-06 pass on the reference host. Wrong version and precision tests
+reject the input. Record the exact native build.
+
+## M1: Safe simulation
+
+- Implement value types, world ownership, body and shape registries, and native stepping.
+- Implement scalar body and shape operations, numeric validation and exception-safe cleanup.
+- Implement domain ownership, the process gate and native worker configuration.
+
+Exit gate: lifecycle, math, runtime and scalar simulation tests pass. Run a headless falling-body
+example. No stale handle reaches a native mutation. Event capture requirements take effect in M2.
+
+## M2: Events and bulk transfer
+
+- Implement copied movement, sensor and contact snapshots with retained shape mappings.
+- Implement typed reusable buffers, bulk transform reads and capacity reporting.
+- Add native identity, destruction-event and allocation-failure regression tests.
+
+Exit gate: EVT and BUF requirements pass for M2 event families. Compare scalar and bulk data. Test
+the step failure path and report allocation measurements.
+
+## M3: Joints, queries and debug
+
+- Implement the six supported joint types and joint threshold events.
+- Implement spatial queries with native collectors and explicit output capacity.
+- Implement renderer-independent debug geometry and joint lifetime tests.
+
+Exit gate: all first-release feature rows in the coverage matrix have implementation and
+tests. Native assertions and sanitizer jobs pass within their documented scope.
+
+## M4: Qualification and release 0.1
+
+- Add reproducible replay fixtures, property tests and matched C benchmarks.
+- Test clean installation, native and bytecode consumers, and supported compiler versions.
+- Add examples, API documentation, benchmark reports and a change log.
+
+Exit gate: all required correctness and CI jobs pass. Resolve provisional performance
+targets. Review opam naming and license. Publish the release only after these gates pass.
+
+## M5: Lamplane adapter (external project)
+
+Implement the optional adapter in Lamplane after release 0.1. Start with a headless scene and a
+minimal physical puzzle. Measure synchronization and rendering costs independently.
+
+M5 is not a release gate for the binding. It must not add a Lamplane dependency to `box2d`.
+
+## Deferred work
+
+Consider chain shapes, standalone collision functions, additional platforms and independent-world
+parallel calls after 0.1. Review double precision and experimental native features as separate
+specifications.
+
+## Evidence record
+
+For each milestone, record the commit, requirement IDs, test commands, host details, actual results,
+known limitations and unresolved failures. Store the evidence with the project documentation.
