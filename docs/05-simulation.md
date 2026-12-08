@@ -23,8 +23,9 @@ end
 SIM-01. Create definitions through `b2DefaultWorldDef`. Default to native gravity, sleep and
 continuous collision settings, with one worker.
 
-SIM-02. Accept a positive finite step duration and a positive representable substep count. Use a
-documented binding maximum of 64 substeps. Reject invalid values before simulation.
+SIM-02. Accept a positive finite step duration and 1 to 64 substeps. The duration must stay positive
+when converted to single precision. Reject a duration if Box2D's reciprocal step or substep rate
+cannot fit in single precision. These checks prevent a zero duration or an infinite solver rate.
 
 SIM-03. Each call to `World.step` advances time once. It calls `b2World_Step` once. The binding does
 not accumulate time, schedule frames or interpolate rendering.

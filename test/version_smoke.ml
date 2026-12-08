@@ -1,24 +1,32 @@
 let check_version () =
   match Box2d.version () with
   | { major = 3; minor = 2; revision = 0 } ->
+      Box2d.World.with_world (Box2d.World.config ()) (fun world ->
+          Box2d.World.step world ~dt:(1. /. 60.) ~substeps:4);
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 
-let check_rejection expected =
-  match Box2d.version () with
+let incompatible operation expected f =
+  match f () with
   | exception
       Box2d.Error
-        {
-          operation = "Box2d.version";
-          kind = Incompatible_native_library;
-          message;
-        }
-    when message = expected ->
-      print_endline message
-  | _ -> failwith ("Expected an incompatible library error: " ^ expected)
+        { operation = op; kind = Incompatible_native_library; message }
+    when op = operation && message = expected ->
+      ()
+  | _ ->
+      failwith
+        (operation ^ ": expected an incompatible library error: " ^ expected)
+
+let check_rejection expected =
+  incompatible "World.create" expected (fun () ->
+      Box2d.World.create (Box2d.World.config ()));
+  incompatible "Box2d.version" expected Box2d.version;
+  print_endline expected
 
 let () =
-  match Array.to_list Sys.argv with
+  (match Array.to_list Sys.argv with
   | [ _ ] -> check_version ()
   | [ _; "--expect-incompatible"; message ] -> check_rejection message
-  | _ -> invalid_arg "Use version_smoke [--expect-incompatible MESSAGE]"
+  | _ -> invalid_arg "Use version_smoke [--expect-incompatible MESSAGE]");
+  (* Run custom-block finalizers before LeakSanitizer examines the process. *)
+  Gc.full_major ()

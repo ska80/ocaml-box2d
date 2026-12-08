@@ -7,8 +7,9 @@ The library is independent of SDL and Lamplane. It supports games, tools and hea
 
 ## Status
 
-M0 provides the build and `Box2d.version ()`. The binding does not create or step worlds yet.  See
-the [M0 test results](docs/15-m0-evidence.md). There is no opam release yet.
+You can create and step an empty world. The binding also provides vectors and transforms. Bodies and
+shapes are still pending. See the [first M1 test results](docs/16-m1-worlds.md). There is no opam
+release yet.
 
 ## Planned features
 
@@ -101,6 +102,13 @@ let () =
 
 Run `dune exec ./main.exe`. The program prints `Box2D 3.2.0`. If the loaded library reports another
 version or double precision, `Box2d.version ()` raises `Box2d.Error`.
+
+Run the [headless example](examples/empty_world.ml) from the binding repository. It steps an empty
+world 60 times and closes it with `World.with_world`.
+
+```sh
+dune exec examples/empty_world.exe
+```
 
 ## Planned resource rules
 

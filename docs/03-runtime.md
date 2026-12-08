@@ -12,6 +12,11 @@ RT-02. The first release must serialize native binding calls across all worlds. 
 nonblocking gate. Reject concurrent entry instead of waiting. Pure value operations do not require
 the gate.
 
+The cleanup in `World.with_world` is the only exception to nonblocking entry. It releases the OCaml
+runtime if it must wait for a native call to finish. It closes the world before returning or passing
+on the caller's exception, so a busy gate cannot leave an open world behind. The scope does not hold
+the gate while it runs the caller's function.
+
 RT-03. The gate must also prevent reentry from system threads on the same domain. Hold it across
 validation, native work, event capture and registry updates. Release it on all normal and
 exceptional paths.

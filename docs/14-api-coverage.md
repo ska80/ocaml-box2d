@@ -1,8 +1,8 @@
 # Box2D 3.2.0 API coverage
 
-This matrix maps the first release scope to the [v3.2.0 public headers][headers]. Only the M0 rows
-are in use. The planned rows name native entry points, not final OCaml signatures. An entry point
-listed as private does not give the caller access to native handles or memory.
+This matrix maps the first release scope to the [v3.2.0 public headers][headers]. Rows without
+implementation evidence show planned coverage. An entry point listed as private does not give the
+caller access to native handles or memory.
 
 ## M0: Build and version
 
@@ -17,14 +17,14 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 
 ## M1: Values and simulation
 
-| Binding area | Tagged native entry points and types | Planned tests |
+| Binding area | Tagged native entry points and types | Status and tests |
 | --- | --- | --- |
-| `Vec2`, `Transform` | Convert values to `b2Vec2`, `b2Rot`, and `b2WorldTransform` in [`math_types.h`][math]. | `TEST-01`: finite inputs, conversion, rotation. |
+| `Vec2`, `Transform` | `b2Vec2` in [`math_types.h`][math] for world gravity. `b2Rot` and `b2WorldTransform` conversion will follow with bodies. | Pure value types implemented. [Boundary and rotation tests](16-m1-worlds.md) cover the value part of `TEST-01`. |
 | Circle, capsule, segment | `b2Circle`, `b2Capsule`, `b2Segment` in [`collision.h`][collision]. Attach them with `b2CreateCircleShape`, `b2CreateCapsuleShape`, `b2CreateSegmentShape`. | `TEST-01`, `TEST-05`: validate dimensions and body type. |
 | Box and convex polygon | `b2MakeBox`, `b2ComputeHull`, `b2ValidateHull`, `b2MakePolygon`, `B2_MAX_POLYGON_VERTICES` in [`collision.h`][collision]. Attach with `b2CreatePolygonShape`. | `TEST-01`, `TEST-05`: reject degenerate or invalid geometry. |
 | `Filter`, `Material` | `b2DefaultFilter`, `b2DefaultSurfaceMaterial` in [`types.h`][types]. `b2Shape_GetFilter`, `b2Shape_SetFilter`, `b2Shape_GetSurfaceMaterial`, `b2Shape_SetSurfaceMaterial`. | `TEST-01`, `TEST-05`: preserve 64 bits and test collision filtering. |
-| World lifetime and stepping | `b2DefaultWorldDef`, `b2CreateWorld`, `b2DestroyWorld`, `b2World_Step`. Domain ownership and tokens belong to the binding. | `TEST-02`, `TEST-04`, `TEST-05`: close, reject stale and wrong-domain calls, step. |
-| World configuration | `b2WorldDef` fields `gravity`, `enableSleep`, `enableContinuous`, and `workerCount`. `B2_MAX_WORKERS` in [`constants.h`][constants]. | `TEST-04`, `TEST-05`: worker bounds, gravity, sleeping, continuous collision. |
+| World lifetime and stepping | `b2DefaultWorldDef`, `b2CreateWorld`, `b2DestroyWorld`, `b2World_IsValid`, `b2World_Step`. Domain ownership and tokens belong to the binding. | Implemented for empty worlds. [Lifecycle and gate tests](16-m1-worlds.md) cover part of `TEST-02` through `TEST-04`. |
+| World configuration | `b2WorldDef` fields `gravity`, `enableSleep`, `enableContinuous`, and `workerCount`. `B2_MAX_WORKERS` in [`constants.h`][constants]. | Implemented. Worker bounds are tested. `TEST-05` behavior needs bodies and shapes. |
 | Body lifetime and kind | `b2DefaultBodyDef`, `b2CreateBody`, `b2DestroyBody`, `b2BodyType` with `b2_staticBody`, `b2_kinematicBody`, and `b2_dynamicBody`. | `TEST-02`, `TEST-05`: destroy orders, free fall, kinematic movement. |
 | Body coordinates and velocity | `b2Body_GetPosition`, `b2Body_GetTransform`, `b2Body_SetTransform`, linear and angular velocity accessors. | `TEST-01`, `TEST-05`: finite values and native motion. |
 | Body forces and impulses | `b2Body_ApplyForce`, `b2Body_ApplyTorque`, `b2Body_ApplyLinearImpulse`, `b2Body_ApplyAngularImpulse`. | `TEST-05`: forces, impulses, wake behavior. |

@@ -2,7 +2,12 @@
 
 type version = { major : int; minor : int; revision : int }
 
-type error_kind = Incompatible_native_library
+type error_kind =
+  | Incompatible_native_library
+  | Native_creation_failed
+  | Invalid_native_state
+  | Failed_world
+  | Token_exhausted
 
 type error = { operation : string; kind : error_kind; message : string }
 
@@ -11,4 +16,101 @@ exception Error of error
 val version : unit -> version
 (** Return the version of the loaded Box2D library. Raise [Error] if the library
     reports a version other than 3.2.0 or uses double precision. This function
-    does not create a world. *)
+    does not create a world. Raise [Invalid_argument] if another native call is
+    active. *)
+
+module Vec2 : sig
+  (** A two-dimensional vector. Coordinates stay in OCaml [float] precision
+      until a native call. The constructors and operations reject nonfinite or
+      out-of-range coordinates and results. *)
+
+  type t
+
+  val v : float -> float -> t
+
+  val zero : t
+
+  val x : t -> float
+
+  val y : t -> float
+
+  val add : t -> t -> t
+
+  val sub : t -> t -> t
+
+  val scale : float -> t -> t
+  (** The factor must also be finite and fit in single precision. *)
+end
+
+module Transform : sig
+  (** A position and a counterclockwise rotation in radians. *)
+
+  type t
+
+  val v : position:Vec2.t -> angle:float -> t
+  (** The angle must be finite and fit in single precision. Wrap it from [-pi]
+      (inclusive) to [pi] (exclusive). *)
+
+  val identity : t
+
+  val position : t -> Vec2.t
+
+  val angle : t -> float
+
+  val apply : t -> Vec2.t -> Vec2.t
+  (** Rotate the point, then add the position. Raise [Invalid_argument] if a
+      result coordinate exceeds the single-precision range. *)
+end
+
+module World : sig
+  (** A simulation world belongs to the OCaml domain that creates it. Calls on
+      another domain raise [Invalid_argument]. Calls also raise
+      [Invalid_argument] if they need the native gate and it is busy. An
+      abandoned open world leaks native resources. *)
+
+  type t
+
+  type config
+
+  val max_workers : int
+  (** Maximum count for the Box2D native scheduler. *)
+
+  val config :
+    ?gravity:Vec2.t ->
+    ?workers:int ->
+    ?sleep:bool ->
+    ?continuous:bool ->
+    unit ->
+    config
+  (** Defaults to one worker and the Box2D defaults for other settings. Set
+      [workers] to a count from 1 through [max_workers]. Gravity is in meters
+      per second squared. *)
+
+  val create : config -> t
+  (** Check the loaded Box2D library and open a world. Raise [Error] if creation
+      fails. Close the world with [destroy] on the owner domain. *)
+
+  val destroy : t -> unit
+  (** Close the world. Repeating the call on the owner domain is safe. *)
+
+  val with_world : config -> (t -> 'a) -> 'a
+  (** Close the world before returning or passing on an exception from the
+      function. Cleanup waits if another native call is active. The function
+      itself runs without holding the gate. *)
+
+  val token : t -> int64
+  (** The positive binding identity of this world, even after destruction. It is
+      not a native ID. *)
+
+  val equal : t -> t -> bool
+  (** Compare binding identities. Both handles must belong to the caller's
+      domain. *)
+
+  val step : t -> dt:float -> substeps:int -> unit
+  (** Advance the world once. Start with [dt = 1. /. 60.] seconds and
+      [substeps = 4].
+
+      Raise [Invalid_argument] if the world is closed, another native call is
+      active, [substeps] is outside 1 through 64, or the positive duration or
+      reciprocal substep rate does not fit in single precision. *)
+end

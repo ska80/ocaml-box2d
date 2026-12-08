@@ -63,8 +63,9 @@ creation and destruction.
 ## Public identity
 
 LIFE-13. Provide explicit `equal` and `token` operations for handles. Compare binding tokens for
-equality. Do not support polymorphic comparison or marshaling as public contracts. Do not
-reconstruct handles from serialized tokens.
+equality. The owner domain can use these operations even after destruction. They do not call Box2D.
+Do not support polymorphic comparison or marshaling as public contracts. Do not reconstruct handles
+from serialized tokens.
 
 LIFE-14. Provide typed token resolution through a world. Return `None` for a destroyed or foreign
 resource. A token from an event does not grant access to a destroyed native object.

@@ -23,6 +23,8 @@ See the [M0 evidence](15-m0-evidence.md) and [coverage matrix](14-api-coverage.m
 Exit gate: lifecycle, math, runtime and scalar simulation tests pass. Run a headless falling-body
 example. No stale handle reaches a native mutation. Event capture requirements take effect in M2.
 
+The [world and value notes](16-m1-worlds.md) record the first M1 slice.
+
 ## M2: Events and bulk transfer
 
 - Implement copied movement, sensor and contact snapshots with retained shape mappings.

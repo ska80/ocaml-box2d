@@ -11,6 +11,7 @@
 | No matching live token or query hit | `None` |
 | Reported native creation failure | `Box2d.Error` |
 | Reported native version or precision mismatch | `Box2d.Error` with kind `Incompatible_native_library` |
+| Resource token exhaustion | `Box2d.Error` with kind `Token_exhausted` |
 | Detected registry inconsistency or failed world | `Box2d.Error` |
 | Allocation failure | `Out_of_memory` after safe cleanup or failure marking |
 

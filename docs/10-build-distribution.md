@@ -17,10 +17,10 @@ BUILD-04. Verify the native runtime version through `b2GetVersion` from the publ
 world creation. Use `b2IsDoublePrecision` to reject a double-precision library. Reject a version
 mismatch. Test runtime substitution separately from configuration failure.
 
-In M0, `Box2d.version ()` performs this runtime check without creating a world. It returns the
-loaded version or raises `Box2d.Error` with kind `Incompatible_native_library`. In M1, world
-creation must use the same check before it calls `b2CreateWorld`. If a required symbol is missing,
-the system loader can reject the library before the binding can report an OCaml error.
+`Box2d.version ()` performs this runtime check without creating a world. It returns the loaded
+version or raises `Box2d.Error` with kind `Incompatible_native_library`. World creation checks the
+library before it calls `b2DefaultWorldDef` or `b2CreateWorld`. If a required symbol is missing, the
+system loader can reject the library before the binding can report an OCaml error.
 
 BUILD-05. Do not download native dependencies during a Dune build. Install Box2D before running
 Dune. The README documents a source installation for the reference platform. The installer builds

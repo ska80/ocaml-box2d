@@ -1,10 +1,16 @@
 (env
  (sanitize
+  (c_flags
+   (:standard
+    -fsanitize=address,undefined
+    -fno-sanitize-recover=all
+    -fno-omit-frame-pointer))
   (link_flags
    (:standard -ccopt -fsanitize=address,undefined))))
 
-(test
- (name version_smoke)
+(tests
+ (names version_smoke world_smoke)
+ (modules version_smoke world_smoke)
  (libraries box2d)
  (modes native byte)
  (deps ../src/dllbox2d_stubs%{ext_dll})
@@ -14,9 +20,30 @@
    ../src
    (run %{test}))))
 
+(test
+ (name runtime_smoke)
+ (modules runtime_smoke)
+ (libraries box2d threads)
+ (modes native)
+ (foreign_stubs
+  (language c)
+  (names runtime_smoke_stubs)
+  (include_dirs ../src)
+  (flags
+   (:standard
+    (:include ../config/c_flags.sexp)
+    -std=c17
+    -Wall
+    -Wextra
+    -Wpedantic))))
+
+; The systhreads test runs under runtest. See docs/16-m1-worlds.md for sanitizer scope.
+
 (rule
  (alias sanitizer)
  (enabled_if
   (= %{profile} sanitize))
  (action
-  (run ./version_smoke.exe)))
+  (progn
+   (run ./version_smoke.exe)
+   (run ./world_smoke.exe))))

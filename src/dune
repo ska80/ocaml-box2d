@@ -11,7 +11,7 @@
  (public_name box2d)
  (foreign_stubs
   (language c)
-  (names version_stubs)
+  (names runtime_stubs version_stubs world_stubs)
   (flags
    (:standard
     (:include ../config/c_flags.sexp)
@@ -20,4 +20,5 @@
     -Wextra
     -Wpedantic)))
  (c_library_flags
-  (:include ../config/c_library_flags.sexp)))
+  (:include ../config/c_library_flags.sexp)
+  -lpthread))

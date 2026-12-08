@@ -1,0 +1,3 @@
+(executable
+ (name empty_world)
+ (libraries box2d))

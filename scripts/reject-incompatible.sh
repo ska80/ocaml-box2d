@@ -59,17 +59,24 @@ write_pc 3.2.0 "$includedir" "$double_prefix/lib"
 expect_config_failure "$work/pkgconfig" 'Box2D ABI probe failed.'
 grep -E 'undefined (reference|symbol).*b2CreateWorld' "$work/log"
 
-"${CC:-cc}" -std=c17 -Wall -Wextra -Wpedantic -I"$includedir" -fPIC -shared \
-    -Wl,-soname,libbox2d.so.3 -o "$work/replacement/libbox2d.so.3" test/wrong_runtime_version.c
+build_runtime_override() {
+    output=$1
+    shift
+    "${CC:-cc}" -std=c17 -Wall -Wextra -Wpedantic -I"$includedir" -fPIC -shared \
+        -o "$work/replacement/$output" "$@" test/wrong_runtime_version.c
+}
+
+build_runtime_override wrong-version.so -DTEST_WRONG_VERSION
+build_runtime_override guard-creation.so
 
 expect_runtime_failure() {
     printf 'Native runtime: '
-    LD_LIBRARY_PATH="$1${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-        _build/default/test/version_smoke.exe --expect-incompatible "$2"
+    LD_LIBRARY_PATH="$1${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LD_PRELOAD="$work/replacement/$2" \
+        _build/default/test/version_smoke.exe --expect-incompatible "$3"
     printf 'Dynamic bytecode runtime: '
-    LD_LIBRARY_PATH="$1${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-        ocamlrun -I _build/default/src _build/default/test/version_smoke.bc --expect-incompatible "$2"
+    LD_LIBRARY_PATH="$1${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LD_PRELOAD="$work/replacement/$2" \
+        ocamlrun -I _build/default/src _build/default/test/version_smoke.bc --expect-incompatible "$3"
 }
 
-expect_runtime_failure "$work/replacement" 'Loaded Box2D 3.2.1, but 3.2.0 is required.'
-expect_runtime_failure "$double_prefix/lib" 'Loaded double-precision Box2D, but single precision is required.'
+expect_runtime_failure "$libdir" wrong-version.so 'Loaded Box2D 3.2.1, but 3.2.0 is required.'
+expect_runtime_failure "$double_prefix/lib" guard-creation.so 'Loaded double-precision Box2D, but single precision is required.'
