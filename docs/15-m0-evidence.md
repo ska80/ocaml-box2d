@@ -43,10 +43,21 @@ dependencies.  The GCC build, installed consumers, rejection checks, and sanitiz
 passed. The container used the existing OCaml 5.5.2 switch. This run did not test the hosted GitHub
 actions or switch setup.
 
+A `BUILD-02` and `BUILD-06` follow-up ran `dune exec examples/empty_world.exe` with the checkout
+installation and neither native search variable set. It also ran with an external Dune build
+directory. The native executable and bytecode stub recorded `.box2d/lib` as their loader search
+path. The installed consumers and incompatible-library checks passed. An explicit incompatible
+`PKG_CONFIG_PATH` entry still took precedence over the checkout install.
+
+After the hosted `setup-ocaml` step reported missing `gpg`, a local `debian:trixie-slim` container
+installed the updated CI dependencies. GnuPG verified the published Linux opam 2.6.1 binary against
+its signature and the key expected by `setup-ocaml`. `actionlint` passed. The updated hosted
+workflow has not run yet.
+
 ## Reproduce the checks
 
-Install the reference library and set the search paths from the [README](../README.md). Run the
-commands from the root of this repository with the reference opam switch active.
+Install the reference library as shown in the [README](../README.md). Run the commands from the root
+of this repository with the reference opam switch active.
 
 ```sh
 dune build @all
@@ -56,7 +67,9 @@ sh scripts/installed-consumers.sh
 
 DOUBLE_PREFIX="$PWD/.box2d/double"
 sh scripts/install-box2d.sh "$DOUBLE_PREFIX" double
-sh scripts/reject-incompatible.sh "$DOUBLE_PREFIX"
+PKG_CONFIG_PATH="$PWD/.box2d/lib/pkgconfig" \
+LD_LIBRARY_PATH="$PWD/.box2d/lib" \
+  sh scripts/reject-incompatible.sh "$DOUBLE_PREFIX"
 
 SANITIZE_PREFIX="$PWD/.box2d/sanitize"
 sh scripts/install-box2d.sh "$SANITIZE_PREFIX" sanitize

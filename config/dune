@@ -1,6 +1,6 @@
 (executable
  (name discover)
- (libraries dune-configurator))
+ (libraries dune-configurator unix))
 
 (rule
  (targets c_flags.sexp c_library_flags.sexp)

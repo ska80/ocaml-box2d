@@ -52,10 +52,11 @@ Use a checkout path without spaces. Dune does not download Box2D.
 sh scripts/install-box2d.sh
 ```
 
-From the same directory, set the search paths in the shell that builds and runs the binding:
+Dune finds this installation automatically. If you use a different Box2D installation, set the
+search paths below. Replace `/path/to/box2d` with its installation prefix.
 
 ```sh
-BOX2D_PREFIX="$PWD/.box2d"
+BOX2D_PREFIX=/path/to/box2d
 export PKG_CONFIG_PATH="$BOX2D_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export LD_LIBRARY_PATH="$BOX2D_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 pkg-config --modversion box2d
@@ -77,10 +78,13 @@ dune build @install
 dune install --prefix "$(opam var prefix)" box2d
 ```
 
-Keep the Box2D shared library on `LD_LIBRARY_PATH` when you run an application. If you use an
-installation prefix outside opam, set `OCAMLPATH` to its `lib` directory when you build a consumer.
-To run a `.bc` file directly, give `ocamlrun -I` the path to `lib/stublibs` under the install
-prefix.  This directory contains `dllbox2d_stubs.so`.
+If Dune builds against `.box2d/`, the build records the path to that Box2D library. If you move the
+checkout, rebuild the binding. If you use Box2D from another prefix, keep its library directory on
+`LD_LIBRARY_PATH` unless the system loader already finds it.
+
+If you install the OCaml package outside opam, set `OCAMLPATH` to that prefix's `lib` directory when
+you build a consumer.  To run a `.bc` file directly, give `ocamlrun -I` the path to `lib/stublibs`
+under the install prefix.  This directory contains `dllbox2d_stubs.so`.
 
 ## Get started
 

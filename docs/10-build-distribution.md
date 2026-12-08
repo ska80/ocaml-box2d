@@ -6,7 +6,10 @@ BUILD-01. Use a Dune project with explicit opam dependencies and native C stubs.
 later within OCaml 5.x and Dune 3.25 or later.
 
 BUILD-02. Use `dune-configurator` and `pkg-config` to find Box2D. Do not hard-code include or
-library paths. Accept user search paths through the standard environment variables.
+library paths. Accept user search paths through the standard environment variables. If the workspace
+has `.box2d/lib/pkgconfig/box2d.pc`, search its directory after `PKG_CONFIG_PATH` and before the
+system defaults. Do not add it when `PKG_CONFIG_LIBDIR` or `PKG_CONFIG_SYSROOT_DIR` is set. This
+keeps custom search roots and existing package choices in effect.
 
 BUILD-03. Require `pkg-config --modversion box2d` to report `3.2.0`. Reject the double-precision
 macro and mismatched version macros. Compile and link a probe against the public headers and
@@ -28,7 +31,10 @@ and installs Box2D under the checkout's `.box2d/` by default, so it does not wri
 installation. Keep `.box2d/` out of version control.
 
 BUILD-06. Support native executables and dynamically linked bytecode on the reference platform. Test
-a clean installation outside the source tree. Document loader search paths.
+a clean installation outside the source tree. Document loader search paths. If configuration selects
+`.box2d/`, record the library directory from `pkg-config` as a loader search path for native
+executables and the bytecode stubs. This lets checkout commands run without setting
+`LD_LIBRARY_PATH`. The environment can still override the loader search path.
 
 BUILD-07. Use a single opam package and Dune library named `box2d`, with module `Box2d`. Review
 package name availability before publication. Do not claim that the package is registered until
@@ -40,7 +46,7 @@ settings for deterministic floating-point behavior. Record compiler and linker v
 ## CI matrix
 
 Linux jobs use a Debian 13 (`debian:trixie-slim`) container to match the reference host. The GitHub
-runner hosts the container.
+runner hosts the container. Install GnuPG before `setup-ocaml` so it can verify the opam signature.
 
 | Job | Required for 0.1 |
 | --- | --- |
