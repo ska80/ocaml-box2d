@@ -1,0 +1,8 @@
+# ignore files
+
+/_build/
+/_build-sanitize/
+/*.install
+/compile_commands.json
+
+/.agent-shell/
