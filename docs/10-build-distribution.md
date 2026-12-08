@@ -10,14 +10,22 @@ library paths. Accept user search paths through the standard environment variabl
 
 BUILD-03. Require `pkg-config --modversion box2d` to report `3.2.0`. Reject the double-precision
 macro and mismatched version macros. Compile and link a probe against the public headers and
-library.
+library. Reference `b2CreateWorld` in the probe because Box2D uses a different symbol in double
+precision. Do not run the probe during configuration.
 
 BUILD-04. Verify the native runtime version through `b2GetVersion` from the public API before first
 world creation. Use `b2IsDoublePrecision` to reject a double-precision library. Reject a version
 mismatch. Test runtime substitution separately from configuration failure.
 
-BUILD-05. Do not download native dependencies during a Dune build. Use a preinstalled Box2D
-library. The README documents a source installation for the reference platform.
+In M0, `Box2d.version ()` performs this runtime check without creating a world. It returns the
+loaded version or raises `Box2d.Error` with kind `Incompatible_native_library`. In M1, world
+creation must use the same check before it calls `b2CreateWorld`. If a required symbol is missing,
+the system loader can reject the library before the binding can report an OCaml error.
+
+BUILD-05. Do not download native dependencies during a Dune build. Install Box2D before running
+Dune. The README documents a source installation for the reference platform. The installer builds
+and installs Box2D under the checkout's `.box2d/` by default, so it does not write to a shared
+installation. Keep `.box2d/` out of version control.
 
 BUILD-06. Support native executables and dynamically linked bytecode on the reference platform. Test
 a clean installation outside the source tree. Document loader search paths.
@@ -30,6 +38,9 @@ BUILD-08. Pin native source tags and record the resolved commit in CI. Preserve 
 settings for deterministic floating-point behavior. Record compiler and linker versions.
 
 ## CI matrix
+
+Linux jobs use a Debian 13 (`debian:trixie-slim`) container to match the reference host. The GitHub
+runner hosts the container.
 
 | Job | Required for 0.1 |
 | --- | --- |

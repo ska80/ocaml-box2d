@@ -1,0 +1,22 @@
+(env
+ (sanitize
+  (link_flags
+   (:standard -ccopt -fsanitize=address,undefined))))
+
+(test
+ (name version_smoke)
+ (libraries box2d)
+ (modes native byte)
+ (deps ../src/dllbox2d_stubs%{ext_dll})
+ (action
+  (setenv
+   CAML_LD_LIBRARY_PATH
+   ../src
+   (run %{test}))))
+
+(rule
+ (alias sanitizer)
+ (enabled_if
+  (= %{profile} sanitize))
+ (action
+  (run ./version_smoke.exe)))

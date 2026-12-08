@@ -1,5 +1,7 @@
 # ignore files
 
+/.box2d/
+
 /_build/
 /_build-sanitize/
 /*.install

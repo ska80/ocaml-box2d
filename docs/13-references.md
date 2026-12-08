@@ -36,8 +36,8 @@ specification date.
 - Qualify additional operating systems and OCaml versions before advertising support.
 - Confirm the MIT license with the project owner.
 - Select reference hardware and adjust provisional performance targets from measurements.
-- Complete the detailed API coverage matrix during M0. Derive exact preconditions and signatures
-  from the tagged headers.
+- Derive exact preconditions and signatures from the tagged headers as each wrapper is implemented.
+  Use the [coverage matrix](14-api-coverage.md) to track the implementation and tests.
 
-No implementation, compiler test or benchmark was performed for this specification draft. The build
-commands and API fragments require execution during implementation.
+See the [M0 evidence](15-m0-evidence.md) for the build and version tests. API fragments for later
+milestones remain proposals.

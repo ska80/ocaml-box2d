@@ -1,0 +1,10 @@
+(executable
+ (name discover)
+ (libraries dune-configurator))
+
+(rule
+ (targets c_flags.sexp c_library_flags.sexp)
+ ; The installed package can change outside the workspace between builds.
+ (deps probe.c (universe))
+ (action
+  (run ./discover.exe)))

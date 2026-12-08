@@ -1,6 +1,6 @@
 # Specification index
 
-Version: 0.1 draft. Date: 2026-12-08. Status: proposed, not implemented.
+Version: 0.1 draft. Date: 2026-12-08. Status: M0 build and version check implemented.
 
 This specification defines the first release of OCaml Box2D. It defines the binding contract, not a
 new physics engine.
@@ -23,6 +23,8 @@ new physics engine.
 | [11-testing-performance.md](11-testing-performance.md) | Tests, benchmarks and release criteria |
 | [12-roadmap.md](12-roadmap.md) | Milestones and evidence |
 | [13-references.md](13-references.md) | Primary sources and open decisions |
+| [14-api-coverage.md](14-api-coverage.md) | Box2D 3.2.0 coverage by milestone |
+| [15-m0-evidence.md](15-m0-evidence.md) | M0 test results and native builds |
 
 ## Reading rules
 

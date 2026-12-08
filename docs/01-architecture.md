@@ -48,6 +48,7 @@ unsafe alternative API in the first release.
 src/             OCaml modules, interfaces and C stubs
 config/          Dune configurator and native ABI probe
 test/            Unit and native integration tests
+scripts/         Build and test helpers
 examples/        Headless and optional external examples
 benchmarks/      Matched C and OCaml benchmark programs
 docs/            Specification and reference documents

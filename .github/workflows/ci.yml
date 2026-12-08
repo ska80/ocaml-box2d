@@ -1,0 +1,72 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Debian 13 / OCaml ${{ matrix.ocaml }} / ${{ matrix.cc }} / ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ocaml: "5.5.2", cc: gcc, cxx: g++, variant: release }
+          - { ocaml: "5.5.2", cc: clang, cxx: clang++, variant: release }
+          - { ocaml: "5.5.2", cc: gcc, cxx: g++, variant: sanitize }
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      OPAMROOTISOK: "1"
+    steps:
+      - name: Install system dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git bzip2 rsync unzip xz-utils zstd \
+            build-essential clang cmake m4 ninja-build patch pkg-config
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Trust the checkout in the job container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ${{ matrix.ocaml }}
+          cache-prefix: box2d-v1-debian-13-${{ matrix.cc }}
+          # The job container blocks Bubblewrap's network setup.
+          opam-disable-sandboxing: true
+      - name: Install OCaml dependencies
+        run: |
+          opam install . --deps-only --with-test --yes
+          opam exec -- ocamlc -version
+          opam exec -- ocamlc -config-var c_compiler | grep -F "$CC"
+          opam exec -- dune --version
+      - name: Build and install Box2D
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          prefix="$PWD/.box2d/$VARIANT"
+          sh scripts/install-box2d.sh "$prefix" "$VARIANT"
+          printf 'PKG_CONFIG_PATH=%s/lib/pkgconfig\n' "$prefix" >> "$GITHUB_ENV"
+          printf 'LD_LIBRARY_PATH=%s/lib\n' "$prefix" >> "$GITHUB_ENV"
+      - name: Build, test and run installed consumers
+        if: matrix.variant == 'release'
+        run: |
+          opam exec -- dune build @all
+          opam exec -- dune runtest
+          opam exec -- dune build @install
+          opam exec -- sh scripts/installed-consumers.sh
+      - name: Reject incompatible headers and libraries
+        if: matrix.ocaml == '5.5.2' && matrix.cc == 'gcc' && matrix.variant == 'release'
+        run: |
+          double_prefix="$PWD/.box2d/double"
+          sh scripts/install-box2d.sh "$double_prefix" double
+          opam exec -- sh scripts/reject-incompatible.sh "$double_prefix"
+      - name: Run native smoke test with assertions, ASan and UBSan
+        if: matrix.variant == 'sanitize'
+        run: opam exec -- dune build --build-dir _build-sanitize --profile sanitize @sanitizer

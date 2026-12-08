@@ -7,9 +7,8 @@ The library is independent of SDL and Lamplane. It supports games, tools and hea
 
 ## Status
 
-Specification draft 0.1. Implementation is not yet available. The commands and API example below
-define the planned installation and usage contracts. No opam release is available from this project
-yet.
+M0 provides the build and `Box2d.version ()`. The binding does not create or step worlds yet.  See
+the [M0 test results](docs/15-m0-evidence.md). There is no opam release yet.
 
 ## Planned features
 
@@ -31,52 +30,31 @@ yet.
 | CMake | 3.22 or later, for the Box2D build |
 | Platform | Linux x86-64 first |
 
-The opam package and Dune library name are `box2d`. The OCaml module name is `Box2d`. These names
-are planned and require an opam name availability review before publication.
+The opam package and Dune library name are `box2d`. The OCaml module name is `Box2d`.
 
 ## Install from source
-
-These instructions target Linux with opam and a C compiler. Install Git, CMake, a C++ compiler and
-`pkg-config` on the host first. Box2D uses CMake to configure its native build.
 
 On Debian, install the host tools:
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential cmake git pkg-config opam
-```
-
-Select an OCaml switch that meets the requirements. From that switch, install the build tools:
-
-```sh
-opam install 'dune>=3.25' dune-configurator conf-pkg-config
+sudo apt-get install build-essential cmake git ninja-build pkg-config opam
 ```
 
 ### Install Box2D
 
-Use a separate source directory for Box2D. Build the exact release with single precision and shared
-libraries. The commands use a private installation prefix in your home directory.
+From the root of this repository, run the script below. It builds Box2D `v3.2.0` in `.box2d/` and
+installs the single-precision shared library there. The script removes its temporary build files.
+Use a checkout path without spaces. Dune does not download Box2D.
 
 ```sh
-git clone --branch v3.2.0 --depth 1 https://github.com/erincatto/box2d.git box2d-native
-cmake -S box2d-native -B box2d-native/build \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$HOME/.local/box2d-3.2.0" \
-  -DCMAKE_INSTALL_LIBDIR=lib \
-  -DBUILD_SHARED_LIBS=ON \
-  -DBOX2D_DOUBLE_PRECISION=OFF \
-  -DBOX2D_SAMPLES=OFF \
-  -DBOX2D_UNIT_TESTS=OFF \
-  -DBOX2D_BENCHMARKS=OFF \
-  -DBOX2D_DOCS=OFF
-cmake --build box2d-native/build --parallel
-cmake --install box2d-native/build
+sh scripts/install-box2d.sh
 ```
 
-Set the search paths in the shell that builds and operates the bindings:
+From the same directory, set the search paths in the shell that builds and runs the binding:
 
 ```sh
-export BOX2D_PREFIX="$HOME/.local/box2d-3.2.0"
+BOX2D_PREFIX="$PWD/.box2d"
 export PKG_CONFIG_PATH="$BOX2D_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export LD_LIBRARY_PATH="$BOX2D_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 pkg-config --modversion box2d
@@ -86,23 +64,26 @@ pkg-config --cflags --libs box2d
 Make sure that the version command reports `3.2.0`. The compiler flags must not define
 `BOX2D_DOUBLE_PRECISION`.
 
-### Build the OCaml library
+### Build and install the OCaml library
 
-After implementation milestone M0, open the root of the `ocaml-box2d` repository. Use the same shell
-and opam switch as above.
+Select an opam switch with OCaml 5.5.2. Run these commands in the same shell:
 
 ```sh
-dune build @install
+opam install . --deps-only --with-test
+dune build @all
 dune runtest
+dune build @install
 dune install --prefix "$(opam var prefix)" box2d
 ```
 
-Keep the Box2D shared library available to the system loader when you operate an application. The
-`LD_LIBRARY_PATH` assignment above applies to the current shell only.
+Keep the Box2D shared library on `LD_LIBRARY_PATH` when you run an application. If you use an
+installation prefix outside opam, set `OCAMLPATH` to its `lib` directory when you build a consumer.
+To run a `.bc` file directly, give `ocamlrun -I` the path to `lib/stublibs` under the install
+prefix.  This directory contains `dllbox2d_stubs.so`.
 
 ## Get started
 
-After implementation, add `box2d` to your Dune executable:
+Add `box2d` to your Dune executable:
 
 ```lisp
 (executable
@@ -110,31 +91,18 @@ After implementation, add `box2d` to your Dune executable:
  (libraries box2d))
 ```
 
-The planned API uses meters, kilograms, seconds and radians. The following example creates a falling
-circle and advances the world for one second. It does not create a floor.
+Use `Box2d.version` to read the version of the loaded library:
 
 ```ocaml
 let () =
-  let open Box2d in
-  World.with_world (World.config ~gravity:(Vec2.v 0. (-9.81)) ())
-    (fun world ->
-      let body =
-        Body.create world
-          (Body.config ~kind:Body.Dynamic ~position:(Vec2.v 0. 10.) ())
-      in
-      let _shape =
-        Shape.create body
-          (Shape.config ~density:1. ())
-          (Geometry.circle ~center:(Vec2.v 0. 0.) ~radius:0.5)
-      in
-      for _ = 1 to 60 do
-        World.step world ~dt:(1. /. 60.) ~substeps:4
-      done;
-      let p = Body.position body in
-      Printf.printf "y = %.3f m\n" (Vec2.y p))
+  let v = Box2d.version () in
+  Printf.printf "Box2D %d.%d.%d\n" v.major v.minor v.revision
 ```
 
-## Resource rules
+Run `dune exec ./main.exe`. The program prints `Box2D 3.2.0`. If the loaded library reports another
+version or double precision, `Box2d.version ()` raises `Box2d.Error`.
+
+## Planned resource rules
 
 A world owns its bodies, shapes and joints. Close the world explicitly or use
 `World.with_world`. Closing a world invalidates all its child handles.
@@ -158,5 +126,4 @@ implementation order and release gates. See [AGENTS.md](AGENTS.md) for implement
 
 ## License
 
-The proposed license is MIT, subject to the project owner adding the license file. Box2D has its own
-MIT license.
+OCaml Box2D uses the [MIT License](LICENSE). Box2D has its own MIT license.

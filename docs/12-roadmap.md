@@ -12,6 +12,8 @@ complete from a plan alone.
 Exit gate: BUILD-01 through BUILD-06 pass on the reference host. Wrong version and precision tests
 reject the input. Record the exact native build.
 
+See the [M0 evidence](15-m0-evidence.md) and [coverage matrix](14-api-coverage.md).
+
 ## M1: Safe simulation
 
 - Implement value types, world ownership, body and shape registries, and native stepping.

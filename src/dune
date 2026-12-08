@@ -1,0 +1,23 @@
+(env
+ (sanitize
+  (c_flags
+   (:standard
+    -fsanitize=address,undefined
+    -fno-sanitize-recover=all
+    -fno-omit-frame-pointer))))
+
+(library
+ (name box2d)
+ (public_name box2d)
+ (foreign_stubs
+  (language c)
+  (names version_stubs)
+  (flags
+   (:standard
+    (:include ../config/c_flags.sexp)
+    -std=c17
+    -Wall
+    -Wextra
+    -Wpedantic)))
+ (c_library_flags
+  (:include ../config/c_library_flags.sexp)))
