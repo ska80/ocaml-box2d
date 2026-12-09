@@ -43,7 +43,8 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 | Contacts | `b2World_GetContactEvents`, `b2ContactBeginTouchEvent`, `b2ContactEndTouchEvent`, `b2ContactHitEvent`. | Implemented. [Contact tests](23-m2-contact-events.md) cover native order and hit payload, destruction, capacity, and failed capture. The binding ignores native contact IDs. |
 | Sensors | `b2World_GetSensorEvents`, `b2SensorBeginTouchEvent`, `b2SensorEndTouchEvent`. | Implemented. [Sensor tests](22-m2-sensor-events.md) cover native order, destruction, capacity, and capture failures. |
 | Retained shape identity | `b2StoreShapeId` in [`id.h`][id], used privately. | Implemented for sensor and contact end snapshots. Tests cover expiry, direct and cascade destruction, and a retained-ID collision. |
-| Reusable buffers | Copied event fields and batched `b2Body_GetTransform` results. No borrowed storage. | Movement, sensor, and contact columns are implemented and tested. Batched transform reads are planned. |
+| Transform reads | `b2Body_IsValid`, `b2Body_GetTransform`, `b2IsValidWorldTransform`. | Implemented. [Bulk transform tests](24-m2-transform-reads.md) cover token order, scalar agreement, capacity, aliasing, and failure before publication. |
+| Reusable buffers | Copied event fields and batched transform reads. No borrowed storage. | All M2 layouts are implemented and tested. |
 
 ## M3: Joints, queries and debug data
 

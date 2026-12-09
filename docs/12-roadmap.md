@@ -37,10 +37,9 @@ qualification](20-m1-body-controls.md).
 Exit gate: EVT and BUF requirements pass for M2 event families. Compare scalar and bulk data. Test
 the step failure path and report allocation measurements.
 
-The [movement slice](21-m2-movement.md) records step sequences and provides reusable movement
-buffers. The [sensor slice](22-m2-sensor-events.md) adds sensor snapshots and retained shape
-identities. The [contact slice](23-m2-contact-events.md) adds begin, end, and hit snapshots. Beads
-epic `ocaml-box2d-5vy` tracks the remaining M2 work, including bulk transform reads.
+The exit checks passed on the reference host. See the evidence for [movement](21-m2-movement.md),
+[sensors](22-m2-sensor-events.md), [contacts](23-m2-contact-events.md), and [bulk transform
+reads](24-m2-transform-reads.md). Beads epic `ocaml-box2d-5vy` records the M2 work.
 
 ## M3: Joints, queries and debug
 

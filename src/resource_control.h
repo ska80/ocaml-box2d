@@ -15,7 +15,9 @@ struct shape_entry {
     shape_entry* next;
 };
 
-/* Internal entry lookup after checking ownership and world liveness. */
+/* Internal entry lookup after checking ownership and world liveness.
+   The lookup-only variant does not call Box2D. */
+enum call_result box2d_body_lookup(world_control* world, uint64_t token, box2d_entry** entry);
 enum call_result box2d_body_entry(world_control* world, uint64_t token, body_entry** entry);
 /* The Box2D resource must already have been destroyed, directly or by cascade. */
 void             box2d_retire_shape(world_control* world, shape_entry* entry);

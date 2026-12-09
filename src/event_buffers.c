@@ -2,12 +2,13 @@
 
 #include <stdlib.h>
 
-bool box2d_reserve_events(box2d_event_snapshot* snapshot, size_t count, size_t row_bytes) {
-    if (count <= snapshot->capacity) return true;
+bool box2d_reserve_storage(void** storage, size_t* current_capacity, size_t count,
+                           size_t row_bytes) {
+    if (count <= *current_capacity) return true;
     if (row_bytes == 0) return false;
     const size_t limit = SIZE_MAX / row_bytes;
     if (count > limit) return false;
-    size_t capacity = snapshot->capacity == 0 ? (limit < 16 ? count : 16) : snapshot->capacity;
+    size_t capacity = *current_capacity == 0 ? (limit < 16 ? count : 16) : *current_capacity;
     while (capacity < count) {
         if (capacity > limit / 2) {
             capacity = count;
@@ -15,11 +16,15 @@ bool box2d_reserve_events(box2d_event_snapshot* snapshot, size_t count, size_t r
         }
         capacity *= 2;
     }
-    void* storage = box2d_snapshot_resize(snapshot->storage, capacity * row_bytes);
-    if (storage == NULL) return false;
-    snapshot->storage  = storage;
-    snapshot->capacity = capacity;
+    void* resized = box2d_snapshot_resize(*storage, capacity * row_bytes);
+    if (resized == NULL) return false;
+    *storage          = resized;
+    *current_capacity = capacity;
     return true;
+}
+
+bool box2d_reserve_events(box2d_event_snapshot* snapshot, size_t count, size_t row_bytes) {
+    return box2d_reserve_storage(&snapshot->storage, &snapshot->capacity, count, row_bytes);
 }
 
 void box2d_publish_events(box2d_event_snapshot* current, box2d_event_snapshot* next) {
@@ -43,20 +48,25 @@ bool box2d_read_event_capacity(value buffer, mlsize_t fields, size_t row_bytes, 
     return true;
 }
 
-const struct caml_ba_array* box2d_read_event_column(value column, int kind, intnat length) {
+const struct caml_ba_array* box2d_read_column(value column, int kind) {
     /* Typed callers supply a Bigarray. Check its shape before reading data. */
     if (!Is_block(column) || Tag_val(column) != Custom_tag ||
         Wosize_val(column) * sizeof(value) < SIZEOF_BA_ARRAY + sizeof(intnat) + sizeof(value))
         return NULL;
     const struct caml_ba_array* array = Caml_ba_array_val(column);
     if (array->num_dims != 1 || (array->flags & CAML_BA_KIND_MASK) != kind ||
-        (array->flags & CAML_BA_LAYOUT_MASK) != CAML_BA_C_LAYOUT || array->dim[0] != length ||
-        (length > 0 && array->data == NULL))
+        (array->flags & CAML_BA_LAYOUT_MASK) != CAML_BA_C_LAYOUT || array->dim[0] < 0 ||
+        (array->dim[0] > 0 && array->data == NULL))
         return NULL;
     return array;
 }
 
-void box2d_write_event_metadata(int64_t* metadata, int count, int64_t world_token,
+const struct caml_ba_array* box2d_read_event_column(value column, int kind, intnat length) {
+    const struct caml_ba_array* array = box2d_read_column(column, kind);
+    return array != NULL && array->dim[0] == length ? array : NULL;
+}
+
+void box2d_write_event_metadata(int64_t* metadata, intnat count, int64_t world_token,
                                 int64_t sequence) {
     metadata[EVENT_ROW_COUNT]     = count;
     metadata[EVENT_WORLD_TOKEN]   = world_token;

@@ -41,6 +41,9 @@ static void clear_world_storage(world_control* world) {
         box2d_clear_events(&world->events[i]);
         box2d_clear_events(&world->next_events[i]);
     }
+    free(world->transform_storage);
+    world->transform_storage  = NULL;
+    world->transform_capacity = 0;
 }
 
 int box2d_live_world_count(void) {
@@ -86,7 +89,9 @@ CAMLprim value ocaml_box2d_world_alloc(value owner) {
         world->events[i]      = (box2d_event_snapshot){0};
         world->next_events[i] = (box2d_event_snapshot){0};
     }
-    World_control(handle) = world;
+    world->transform_storage  = NULL;
+    world->transform_capacity = 0;
+    World_control(handle)     = world;
     CAMLreturn(handle);
 }
 

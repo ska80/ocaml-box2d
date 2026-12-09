@@ -47,6 +47,15 @@ external contact_row : int -> int -> int64 * int64 * float array
 
 external last_circle_key : unit -> int64 = "ocaml_box2d_test_last_circle_key"
 
+external transform_buffers_valid : 'a -> 'b -> bool
+  = "ocaml_box2d_test_transform_buffers_valid"
+
+external transform_gets : unit -> int = "ocaml_box2d_test_transform_gets"
+
+external invalidate_transform : unit -> unit
+  = "ocaml_box2d_test_invalidate_transform"
+
+module Batch = Transform_buffer
 module Movement = Event.Movement
 module Sensor_begin = Event.Sensor_begin
 module Sensor_end = Event.Sensor_end
@@ -98,6 +107,11 @@ let test_gate () =
               Contact_hit.copy_into world (Contact_hit.create ~capacity:0));
           expect_busy "Event.Movement.copy_into" (fun () ->
               Movement.copy_into world (Movement.create ~capacity:0));
+          expect_busy "Transform_buffer.read_into" (fun () ->
+              let tokens =
+                Bigarray.Array1.of_array Bigarray.int64 Bigarray.c_layout [||]
+              in
+              Batch.read_into world ~tokens (Batch.create ~capacity:0));
           expect_busy "World.destroy" (fun () -> World.destroy world);
           expect_busy "Body.destroy" (fun () -> Body.destroy body);
           expect_busy "Body.position" (fun () -> Body.position body);
@@ -654,6 +668,98 @@ let test_invalid_contact_view () =
       expect_fault world Expired_end 3L);
   expect_count 0
 
+let test_invalid_transform_buffers () =
+  let open Bigarray in
+  let buffer = Batch.create ~capacity:2 in
+  let tokens = Array1.create int64 c_layout 2 in
+  let metadata = Array1.create int64 c_layout 3 in
+  let mock capacity x =
+    ( capacity,
+      Batch.bodies buffer,
+      x,
+      Batch.y buffer,
+      Batch.cosine buffer,
+      Batch.sine buffer,
+      metadata )
+  in
+  if not (transform_buffers_valid tokens buffer) then
+    failwith "Rejected a valid transform buffer";
+  let reject tag tokens buffer =
+    if transform_buffers_valid tokens buffer then
+      failwith ("Accepted invalid transform buffers: " ^ tag)
+  in
+  reject "input kind" (Array1.create float64 c_layout 2) buffer;
+  reject "input layout" (Array1.create int64 fortran_layout 2) buffer;
+  reject "input dimension" (Array2.create int64 c_layout 2 1) buffer;
+  reject "length" tokens (mock 2 (Array1.create float32 c_layout 1));
+  reject "overflow" tokens (mock ((max_int / 24) + 1) (Batch.x buffer));
+  reject "overlap with private metadata" metadata (mock 2 (Batch.x buffer))
+
+let test_transform_failures () =
+  let open Bigarray in
+  World.with_world config (fun world ->
+      let a = Body.create world (Body.config ()) in
+      let b = Body.create world (Body.config ~position:(Vec2.v 8. 9.) ()) in
+      let buffer = Batch.create ~capacity:17 in
+      let pair =
+        Array1.of_array int64 c_layout [| Body.token a; Body.token b |]
+      in
+      let read tokens = Batch.read_into world ~tokens buffer in
+      step world;
+      if read pair <> Copied 2 then
+        failwith "Could not warm native transform storage";
+      let before = transform_gets () in
+      let previous = Batch.rows buffer in
+      let bad = Array1.of_array int64 c_layout [| Body.token a; 0L |] in
+      (match read bad with
+      | exception Invalid_argument _ -> ()
+      | _ -> failwith "Expected a missing token after a valid token");
+      if transform_gets () <> before then
+        failwith "Read a transform before resolving the whole batch";
+      let many = Array1.create int64 c_layout 17 in
+      Array1.fill many (Body.token b);
+      fail_snapshot_resize ();
+      (match read many with
+      | exception Out_of_memory -> ()
+      | _ -> failwith "Expected an allocation failure during transform staging");
+      if
+        transform_gets () <> before
+        || Batch.rows buffer <> previous
+        || Batch.step_sequence buffer <> Some 1L
+        || World.step_sequence world <> 1L
+      then
+        failwith
+          "Transform allocation failure changed previous rows or metadata";
+      if read many <> Copied 17 then
+        failwith "Transform retry failed after allocation failure";
+      let warmed = snapshot_resizes () in
+      for _ = 1 to 20 do
+        if read many <> Copied 17 then failwith "Repeated transform read failed"
+      done;
+      if snapshot_resizes () <> warmed then
+        failwith "Steady transform reads reallocated staging storage";
+      let previous = Batch.rows buffer in
+      invalidate_transform ();
+      (match read pair with
+      | exception
+          Error
+            {
+              kind = Invalid_native_state;
+              operation = "Transform_buffer.read_into";
+              _;
+            } ->
+          ()
+      | _ -> failwith "Bulk read accepted an invalid native pose");
+      if
+        Batch.rows buffer <> previous
+        || Batch.step_sequence buffer <> Some 1L
+        || World.step_sequence world <> 1L
+      then failwith "Invalid native pose published partial transforms";
+      match read pair with
+      | exception Error { kind = Failed_world; _ } -> ()
+      | _ -> failwith "A transform read succeeded on a failed world");
+  expect_count 0
+
 let () =
   test_gate ();
   test_scope ();
@@ -671,5 +777,7 @@ let () =
   test_contact_snapshot_reuse ();
   test_contact_allocation_failure ();
   test_invalid_contact_view ();
+  test_invalid_transform_buffers ();
+  test_transform_failures ();
   Gc.full_major ();
   print_endline "World gate and cleanup tests passed"

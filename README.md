@@ -11,11 +11,11 @@ You can create worlds and bodies with circles, capsules, boxes, convex polygons,
 each shape's material, density, and collision filter at creation or later. The [M1 simulation
 checks](docs/20-m1-body-controls.md) pass on the reference host. Copy the [movement
 events](docs/21-m2-movement.md), [sensor events](docs/22-m2-sensor-events.md), and [contact
-events](docs/23-m2-contact-events.md) into reusable buffers. There is no opam release yet.
+events](docs/23-m2-contact-events.md) into reusable buffers. Read [current body transforms in
+bulk](docs/24-m2-transform-reads.md). There is no opam release yet.
 
 ## Planned features
 
-- Bulk transform reads.
 - Spatial queries, joints and debug geometry.
 - Deterministic simulation tests and native C performance comparisons.
 

@@ -297,3 +297,31 @@ CAMLprim value ocaml_box2d_test_contact_buffer_valid(value hit, value buffer) {
     CAMLparam2(hit, buffer);
     CAMLreturn(Val_bool(box2d_contact_buffer_valid(buffer, Bool_val(hit))));
 }
+
+CAMLprim value ocaml_box2d_test_transform_buffers_valid(value tokens, value buffer) {
+    CAMLparam2(tokens, buffer);
+    CAMLreturn(Val_bool(box2d_transform_buffer_status(tokens, buffer) == WORLD_OK));
+}
+
+static _Thread_local unsigned int transform_gets;
+static _Thread_local unsigned int reads_before_invalid_transform;
+b2WorldTransform                  __real_b2Body_GetTransform(b2BodyId id);
+
+b2WorldTransform __wrap_b2Body_GetTransform(b2BodyId id) {
+    ++transform_gets;
+    b2WorldTransform pose = __real_b2Body_GetTransform(id);
+    if (reads_before_invalid_transform != 0 && --reads_before_invalid_transform == 0)
+        pose.p.y = NAN;
+    return pose;
+}
+
+CAMLprim value ocaml_box2d_test_transform_gets(value unit) {
+    (void)unit;
+    return Val_long((intnat)transform_gets);
+}
+
+CAMLprim value ocaml_box2d_test_invalidate_transform(value unit) {
+    (void)unit;
+    reads_before_invalid_transform = 2;
+    return Val_unit;
+}

@@ -21,6 +21,7 @@
    sensor_stubs
    shape_geometry
    shape_stubs
+   transform_stubs
    version_stubs
    world_stubs)
   (flags

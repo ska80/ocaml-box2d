@@ -61,7 +61,19 @@ let check_version () =
           if
             (not ((a = first && b = second) || (a = second && b = first)))
             || (Hit.approach_speed hits).{0} <= 0.
-          then failwith "Wrong installed hit payload");
+          then failwith "Wrong installed hit payload";
+          let module Batch = Transform_buffer in
+          let buffer = Batch.create ~capacity:1 in
+          let tokens =
+            Bigarray.Array1.of_array Bigarray.int64 Bigarray.c_layout
+              [| Body.token body |]
+          in
+          if
+            Batch.read_into world ~tokens buffer <> Copied 1
+            || Batch.step_sequence buffer <> Some 1L
+            || (Batch.bodies buffer).{0} <> Body.token body
+            || (Batch.x buffer).{0} <> Vec2.x (Body.position body)
+          then failwith "Wrong installed bulk transform read");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

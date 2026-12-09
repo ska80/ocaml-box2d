@@ -43,12 +43,20 @@ static b2MotionLocks read_locks(value locks) {
                            .angularZ = Bool_val(Field(locks, 2))};
 }
 
-enum call_result box2d_body_entry(world_control* world, uint64_t token, body_entry** entry) {
+enum call_result box2d_body_lookup(world_control* world, uint64_t token, box2d_entry** entry) {
     box2d_entry* key = box2d_registry_find(&world->bodies, token);
     if (key == NULL) return BODY_CLOSED;
     if (box2d_registry_find_native(&world->bodies, key->native_id) != key)
         return box2d_registry_inconsistent(world);
-    enum call_result status = box2d_world_validate_id(world);
+    *entry = key;
+    return WORLD_OK;
+}
+
+enum call_result box2d_body_entry(world_control* world, uint64_t token, body_entry** entry) {
+    box2d_entry*     key;
+    enum call_result status = box2d_body_lookup(world, token, &key);
+    if (status != WORLD_OK) return status;
+    status = box2d_world_validate_id(world);
     if (status != WORLD_OK) return status;
     if (!b2Body_IsValid(b2LoadBodyId(key->native_id))) return box2d_registry_inconsistent(world);
     *entry = (body_entry*)key;

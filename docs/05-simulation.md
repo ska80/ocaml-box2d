@@ -128,8 +128,11 @@ not automatically destroy a joint. The application decides when to destroy it.
 
 ## Batch operations
 
-SIM-16. Provide a reusable transform read buffer. Accept an ordered set of body tokens and write
-transforms in the same order. Validate all tokens and capacity before modifying output.
+SIM-16. Provide a reusable transform read buffer. Accept a column of body tokens and write current
+transforms in the same order. Repeated tokens produce repeated rows. Validate capacity and resolve
+all tokens in the selected world before reading any transforms. Reject stale or foreign tokens
+without changing the destination. If the native state is invalid, fail the world without publishing
+partial output.
 
 SIM-17. The first release does not require a generic transactional command buffer. A later batch
 mutation API must specify validation, ordering and partial failure behavior before implementation.

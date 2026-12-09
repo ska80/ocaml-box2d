@@ -1,7 +1,6 @@
 # Specification index
 
-Version: 0.1 draft. Date: 2026-12-08. Status: M1 exit checks pass on the reference host. M2
-movement, sensor, and contact snapshots and buffers are implemented.
+Version: 0.1 draft. Date: 2026-12-08. Status: M1 and M2 exit checks pass on the reference host.
 
 This specification defines the first release of OCaml Box2D. It defines the binding contract, not a
 new physics engine.
@@ -34,6 +33,7 @@ new physics engine.
 | [21-m2-movement.md](21-m2-movement.md) | M2 movement snapshots, buffer validation, and transfer measurements |
 | [22-m2-sensor-events.md](22-m2-sensor-events.md) | M2 sensor snapshots, retained shape identities, and transfer measurements |
 | [23-m2-contact-events.md](23-m2-contact-events.md) | M2 contact snapshots, atomic publication tests, and transfer measurements |
+| [24-m2-transform-reads.md](24-m2-transform-reads.md) | M2 bulk transform reads, exit tests, and scalar comparison |
 
 ## Reading rules
 

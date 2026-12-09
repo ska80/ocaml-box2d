@@ -34,6 +34,9 @@ enum call_result {
     RETAINED_SHAPE_COLLISION,
     INVALID_CONTACT_SNAPSHOT,
     INVALID_CONTACT_BUFFER,
+    INVALID_TRANSFORM_BUFFER,
+    OVERLAPPING_TRANSFORM_BUFFERS,
+    TRANSFORM_ALLOCATION_FAILED,
 };
 
 enum box2d_event_family {
@@ -59,6 +62,8 @@ typedef struct world_control {
     int64_t              step_sequence;
     box2d_event_snapshot events[EVENT_FAMILY_COUNT];
     box2d_event_snapshot next_events[EVENT_FAMILY_COUNT];
+    void*                transform_storage;
+    size_t               transform_capacity;
 } world_control;
 
 #define World_control(v) (*(world_control**)Data_custom_val(v))
@@ -75,6 +80,7 @@ enum call_result box2d_stage_contacts(world_control* world);
 void             box2d_clear_retired_shapes(world_control* world);
 
 /* Kept out of the capture translation unit so the native test can wrap it. */
-void* box2d_snapshot_resize(void* storage, size_t bytes);
-bool  box2d_movement_buffer_valid(value buffer);
-bool  box2d_contact_buffer_valid(value buffer, bool hit);
+void*            box2d_snapshot_resize(void* storage, size_t bytes);
+bool             box2d_movement_buffer_valid(value buffer);
+bool             box2d_contact_buffer_valid(value buffer, bool hit);
+enum call_result box2d_transform_buffer_status(value tokens, value buffer);

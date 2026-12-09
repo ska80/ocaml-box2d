@@ -94,6 +94,19 @@ valid rows and no world or step metadata. A successful copy records the source w
 snapshot is empty. Before the first step, the copied step sequence is absent. A completed step with
 no events still has a sequence.
 
+## Bulk transform reads
+
+Transform reads use the buffer rules above and `SIM-16`. Unlike event copies, they read live state.
+The step sequence records the last advance, not when a transform changed. A manual pose change can
+occur without a new sequence. The input length determines the row count, so no separate count call
+is needed. To read a prefix, pass a Bigarray slice.
+
+Reject input storage that overlaps the destination, even if only a subrange overlaps. A buffer that
+is too small returns the required count without looking up tokens. Do not access the destination or
+modify the input tokens while a read is active. The binding uses private storage to complete the
+read before replacing any output. If this storage cannot grow, the read raises `Out_of_memory`
+without changing the world or destination.
+
 ## Snapshot allocation failure
 
 BUF-09. The native step cannot be undone. If snapshot allocation fails after advancement, mark the

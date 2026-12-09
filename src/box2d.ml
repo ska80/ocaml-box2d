@@ -159,6 +159,9 @@ module World = struct
     | Retained_shape_collision
     | Invalid_contact_snapshot
     | Invalid_contact_buffer
+    | Invalid_transform_buffer
+    | Overlapping_transform_buffers
+    | Transform_allocation_failed
     | Value of 'a
   [@@warning "-37"]
 
@@ -228,7 +231,8 @@ module World = struct
     | Closed_shape -> invalid operation "shape is closed"
     | Resource_creation_failed ->
         error operation Native_creation_failed "Box2D returned a null resource."
-    | Registry_allocation_failed | Snapshot_allocation_failed ->
+    | Registry_allocation_failed | Snapshot_allocation_failed
+    | Transform_allocation_failed ->
         raise Out_of_memory
     | Invalid_geometry ->
         invalid operation
@@ -256,6 +260,10 @@ module World = struct
           "Could not resolve a valid contact snapshot."
     | Invalid_contact_buffer ->
         invalid operation "invalid contact buffer columns or capacity"
+    | Invalid_transform_buffer ->
+        invalid operation "invalid transform buffer or input token column"
+    | Overlapping_transform_buffers ->
+        invalid operation "the input token column overlaps the destination"
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -874,7 +882,7 @@ end
 
 type copy_result = Copied of int | Need_capacity of int
 
-module Event = struct
+module Bulk_columns = struct
   open Bigarray
 
   let check_capacity operation row_bytes capacity =
@@ -889,6 +897,11 @@ module Event = struct
   let optional_metadata metadata column =
     let v = metadata.{column} in
     if v = 0L then None else Some v
+end
+
+module Event = struct
+  open Bigarray
+  open Bulk_columns
 
   let read_rows create count copy_into rows world =
     let rec attempt capacity =
@@ -1303,4 +1316,93 @@ module Event = struct
 
     let read = read_rows create count copy_into rows
   end
+end
+
+module Transform_buffer = struct
+  open Bigarray
+  open Bulk_columns
+
+  type token_column = (int64, int64_elt, c_layout) Array1.t
+
+  type float_column = (float, float32_elt, c_layout) Array1.t
+
+  (* Field order matches transform_stubs.c. *)
+  type t = {
+    capacity : int;
+    bodies : token_column;
+    x : float_column;
+    y : float_column;
+    cosine : float_column;
+    sine : float_column;
+    metadata : token_column;
+  }
+
+  type row = {
+    body_token : int64;
+    x : float;
+    y : float;
+    cosine : float;
+    sine : float;
+  }
+
+  external read_native :
+    World.native ->
+    int ->
+    int64 ->
+    token_column ->
+    t ->
+    copy_result World.call_result = "ocaml_box2d_transform_read"
+
+  let create ~capacity =
+    check_capacity "Transform_buffer.create" (8 + (4 * 4)) capacity;
+    {
+      capacity;
+      bodies = Array1.create int64 c_layout capacity;
+      x = Array1.create float32 c_layout capacity;
+      y = Array1.create float32 c_layout capacity;
+      cosine = Array1.create float32 c_layout capacity;
+      sine = Array1.create float32 c_layout capacity;
+      metadata = create_metadata ();
+    }
+
+  let capacity buffer = buffer.capacity
+
+  let length buffer = Int64.to_int buffer.metadata.{0}
+
+  let world_token buffer = optional_metadata buffer.metadata 1
+
+  let step_sequence buffer = optional_metadata buffer.metadata 2
+
+  let bodies buffer = buffer.bodies
+
+  let x (buffer : t) = buffer.x
+
+  let y (buffer : t) = buffer.y
+
+  let cosine (buffer : t) = buffer.cosine
+
+  let sine (buffer : t) = buffer.sine
+
+  let read_into (world : World.t) ~tokens buffer =
+    let operation = "Transform_buffer.read_into" in
+    match read_native world.native (domain_id ()) world.token tokens buffer with
+    | World.Closed_body ->
+        invalid operation "each token must name a live body in this world"
+    | result -> World.result_value operation result
+
+  let rows buffer =
+    Array.init (length buffer) (fun i ->
+        {
+          body_token = buffer.bodies.{i};
+          x = buffer.x.{i};
+          y = buffer.y.{i};
+          cosine = buffer.cosine.{i};
+          sine = buffer.sine.{i};
+        })
+
+  let read world ~tokens =
+    let buffer = create ~capacity:(Array1.dim tokens) in
+    match read_into world ~tokens buffer with
+    | Copied _ -> rows buffer
+    | Need_capacity _ -> World.unexpected "Transform_buffer.read"
 end

@@ -34,6 +34,7 @@ operations and buffer transfer. Keep a single definition of each ownership rule.
 | `World` | Configuration, simulation and lifetime |
 | `Body`, `Shape`, `Joint` | Typed resources and operations |
 | `Event`, `Buffer` | Copied events and reusable storage |
+| `Transform_buffer` | Current body transforms in reusable columns |
 | `Query`, `Debug` | Spatial queries and debug geometry |
 
 ARCH-04. Publish abstract resource types in explicit `.mli` files. Public numeric and configuration

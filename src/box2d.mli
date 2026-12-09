@@ -641,3 +641,67 @@ module Event : sig
     (** Allocate a copy of the current rows in native order. *)
   end
 end
+
+module Transform_buffer : sig
+  (** Copied current body transforms, not movement events. A manual transform
+      change is visible without stepping the world. *)
+
+  type token_column =
+    (int64, Bigarray.int64_elt, Bigarray.c_layout) Bigarray.Array1.t
+
+  type float_column =
+    (float, Bigarray.float32_elt, Bigarray.c_layout) Bigarray.Array1.t
+
+  type t
+
+  type row = {
+    body_token : int64;
+    x : float;
+    y : float;
+    cosine : float;
+    sine : float;
+  }
+
+  val create : capacity:int -> t
+  (** Allocate caller-owned columns. A new buffer has zero valid rows and no
+      metadata. *)
+
+  val capacity : t -> int
+
+  val length : t -> int
+
+  val world_token : t -> int64 option
+
+  val step_sequence : t -> int64 option
+  (** The last advance at the time of the read. [None] before the first read or
+      if the source world has not stepped. *)
+
+  val read_into : World.t -> tokens:token_column -> t -> copy_result
+  (** Read one row per input token, in order, including repeats. The caller must
+      own the world. [Need_capacity] returns the input length even if a token is
+      invalid. Otherwise reject tokens that do not name live bodies in this
+      world. Reject input that overlaps any destination column.
+
+      An unsuccessful read leaves all rows and metadata unchanged. A successful
+      read records the world token and current step sequence, even if the input
+      is empty. Do not access the destination or modify [tokens] during the
+      call, including from another domain or system thread. *)
+
+  val bodies : t -> token_column
+  (** Body tokens for this read. Use only indices below [length] in any column.
+      The data remains readable after stepping or closing the world. *)
+
+  val x : t -> float_column
+
+  val y : t -> float_column
+
+  val cosine : t -> float_column
+
+  val sine : t -> float_column
+
+  val rows : t -> row array
+  (** Allocate records for the valid rows without borrowing the buffer. *)
+
+  val read : World.t -> tokens:token_column -> row array
+  (** Read the same rows as [read_into] and return them as records. *)
+end
