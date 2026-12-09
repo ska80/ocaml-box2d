@@ -11,7 +11,13 @@
  (public_name box2d)
  (foreign_stubs
   (language c)
-  (names runtime_stubs version_stubs world_stubs)
+  (names
+   body_stubs
+   registry
+   runtime_stubs
+   shape_stubs
+   version_stubs
+   world_stubs)
   (flags
    (:standard
     (:include ../config/c_flags.sexp)

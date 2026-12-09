@@ -67,8 +67,9 @@ equality. The owner domain can use these operations even after destruction. They
 Do not support polymorphic comparison or marshaling as public contracts. Do not reconstruct handles
 from serialized tokens.
 
-LIFE-14. Provide typed token resolution through a world. Return `None` for a destroyed or foreign
-resource. A token from an event does not grant access to a destroyed native object.
+LIFE-14. Provide typed token resolution through an open world on its owner domain. Return `None` for
+a destroyed or foreign resource. A token from an event does not grant access to a destroyed native
+object.
 
 LIFE-15. Reject a joint that references bodies from different worlds. Reject a batch that contains
 foreign or stale handles before a native operation starts.

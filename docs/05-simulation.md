@@ -62,7 +62,8 @@ end
 
 SIM-06. Support body type, transform, velocity, force, impulse, torque, damping, gravity scale,
 motion locks, bullet mode, awake state and enabled state. Document native behavior for each body
-type.
+type. Box2D ignores velocity setters for static bodies. Kinematic bodies move at their set
+velocity. A dynamic body needs positive mass to respond to gravity.
 
 SIM-07. Make wake behavior explicit for forces and impulses. Distinguish local points from world
 points. Preserve native behavior for unsupported operations only if the interface documents the

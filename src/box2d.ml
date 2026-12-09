@@ -72,17 +72,17 @@ end
 module Transform = struct
   type t = { position : Vec2.t; angle : float }
 
-  let v ~position ~angle =
-    check_single "Transform.v" "angle" angle;
+  let normalize_angle operation angle =
+    check_single operation "angle" angle;
     let pi = Float.pi in
     let tau = 2. *. pi in
     let angle = mod_float angle tau in
-    let angle =
-      if angle < -.pi then angle +. tau
-      else if angle >= pi then angle -. tau
-      else angle
-    in
-    { position; angle }
+    if angle < -.pi then angle +. tau
+    else if angle >= pi then angle -. tau
+    else angle
+
+  let v ~position ~angle =
+    { position; angle = normalize_angle "Transform.v" angle }
 
   let identity = { position = Vec2.zero; angle = 0. }
 
@@ -132,7 +132,8 @@ module World = struct
     | Incompatible_library of runtime_info
   [@@warning "-37"]
 
-  type call_result =
+  (* Immediate constructor order and the payload tag match world_control.h. *)
+  type 'a call_result =
     | Ok
     | Busy
     | Wrong_domain
@@ -141,6 +142,13 @@ module World = struct
     | Invalid_id
     | Invalid_substeps
     | Invalid_dt
+    | Closed_body
+    | Closed_shape
+    | Missing
+    | Resource_creation_failed
+    | Registry_allocation_failed
+    | Invalid_circle
+    | Value of 'a
   [@@warning "-37"]
 
   external native_max_workers : unit -> int = "ocaml_box2d_world_max_workers"
@@ -150,12 +158,13 @@ module World = struct
   external open_native : native -> config -> create_result
     = "ocaml_box2d_world_open"
 
-  external destroy_native : native -> int -> call_result
+  external destroy_native : native -> int -> unit call_result
     = "ocaml_box2d_world_destroy"
 
-  external cleanup : native -> int -> call_result = "ocaml_box2d_world_cleanup"
+  external cleanup : native -> int -> unit call_result
+    = "ocaml_box2d_world_cleanup"
 
-  external step_native : native -> int -> float -> int -> call_result
+  external step_native : native -> int -> float -> int -> unit call_result
     = "ocaml_box2d_world_step"
 
   let max_workers = native_max_workers ()
@@ -182,6 +191,9 @@ module World = struct
         error operation Native_creation_failed "Box2D returned a null world."
     | Incompatible_library info -> incompatible operation info
 
+  let unexpected operation =
+    error operation Invalid_native_state "Unexpected native result."
+
   let check_result operation = function
     | Ok -> ()
     | Busy -> busy operation
@@ -192,12 +204,34 @@ module World = struct
           "The world failed. Destroy it to release its resources."
     | Invalid_id ->
         error operation Invalid_native_state
-          "Box2D no longer recognizes the live world."
+          "A native identity no longer matches the world's registry."
     | Invalid_substeps -> invalid operation "substeps must be between 1 and 64"
     | Invalid_dt ->
         invalid operation
           "dt must be positive, and dt and the reciprocal substep duration \
            must fit in single precision"
+    | Closed_body -> invalid operation "body is closed"
+    | Closed_shape -> invalid operation "shape is closed"
+    | Resource_creation_failed ->
+        error operation Native_creation_failed "Box2D returned a null resource."
+    | Registry_allocation_failed -> raise Out_of_memory
+    | Invalid_circle ->
+        invalid operation
+          "circle bounds or mass properties do not fit in single precision"
+    | Missing | Value _ -> unexpected operation
+
+  let result_value operation = function
+    | Value value -> value
+    | status ->
+        check_result operation status;
+        unexpected operation
+
+  let find_result operation make = function
+    | Ok -> Some (make ())
+    | Missing -> None
+    | status ->
+        check_result operation status;
+        unexpected operation
 
   let create config =
     let world = prepare () in
@@ -231,4 +265,260 @@ module World = struct
   let step world ~dt ~substeps =
     check_result "World.step"
       (step_native world.native (domain_id ()) dt substeps)
+end
+
+let vec_pair v = (Vec2.x v, Vec2.y v)
+
+let single x = Int32.float_of_bits (Int32.bits_of_float x)
+
+module Body = struct
+  type t = { world : World.t; token : int64 }
+
+  type kind = Static | Kinematic | Dynamic
+
+  (* Field order is part of the private C interface. *)
+  type config = { kind : kind; position : float * float; angle : float }
+
+  type scalar_query = Angular_velocity | Mass | Inertia
+
+  external create_native :
+    World.native -> int -> int64 -> config -> unit World.call_result
+    = "ocaml_box2d_body_create"
+
+  external destroy_native :
+    World.native -> int -> int64 -> unit World.call_result
+    = "ocaml_box2d_body_destroy"
+
+  external find_native : World.native -> int -> int64 -> unit World.call_result
+    = "ocaml_box2d_body_find"
+
+  external kind_native : World.native -> int -> int64 -> kind World.call_result
+    = "ocaml_box2d_body_kind"
+
+  external vector_native :
+    World.native -> int -> int64 -> bool -> (float * float) World.call_result
+    = "ocaml_box2d_body_vector"
+
+  external transform_native :
+    World.native -> int -> int64 -> (float * float * float) World.call_result
+    = "ocaml_box2d_body_transform"
+
+  external scalar_native :
+    World.native -> int -> int64 -> scalar_query -> float World.call_result
+    = "ocaml_box2d_body_scalar"
+
+  external set_transform_native :
+    World.native ->
+    int ->
+    int64 ->
+    float * float * float ->
+    unit World.call_result = "ocaml_box2d_body_set_transform"
+
+  external set_linear_velocity_native :
+    World.native -> int -> int64 -> float * float -> unit World.call_result
+    = "ocaml_box2d_body_set_linear_velocity"
+
+  external set_angular_velocity_native :
+    World.native -> int -> int64 -> float -> unit World.call_result
+    = "ocaml_box2d_body_set_angular_velocity"
+
+  external apply_native :
+    World.native ->
+    int ->
+    int64 ->
+    bool ->
+    float * float * float * float * bool ->
+    unit World.call_result = "ocaml_box2d_body_apply"
+
+  external update_mass_native :
+    World.native -> int -> int64 -> unit World.call_result
+    = "ocaml_box2d_body_update_mass"
+
+  let config ?(kind = Static) ?(position = Vec2.zero) ?(angle = 0.) () =
+    {
+      kind;
+      position = vec_pair position;
+      angle = Transform.normalize_angle "Body.config" angle;
+    }
+
+  let call f body = f body.world.native (domain_id ()) body.token
+
+  let create world config =
+    let operation = "Body.create" in
+    let body = { world; token = reserve_token operation } in
+    World.check_result operation (call create_native body config);
+    body
+
+  let destroy body =
+    World.check_result "Body.destroy" (call destroy_native body)
+
+  let find (world : World.t) token =
+    World.find_result "Body.find"
+      (fun () -> { world; token })
+      (find_native world.native (domain_id ()) token)
+
+  let token body =
+    World.check_owner "Body.token" body.world;
+    body.token
+
+  let equal a b =
+    World.check_owner "Body.equal" a.world;
+    World.check_owner "Body.equal" b.world;
+    Int64.equal a.token b.token
+
+  let kind body = World.result_value "Body.kind" (call kind_native body)
+
+  let vector operation velocity body =
+    let x, y =
+      World.result_value operation (call vector_native body velocity)
+    in
+    Vec2.make operation x y
+
+  let position body = vector "Body.position" false body
+
+  let linear_velocity body = vector "Body.linear_velocity" true body
+
+  let transform body =
+    let x, y, angle =
+      World.result_value "Body.transform" (call transform_native body)
+    in
+    Transform.v ~position:(Vec2.make "Body.transform" x y) ~angle
+
+  let scalar operation query body =
+    World.result_value operation (call scalar_native body query)
+
+  let angular_velocity body =
+    scalar "Body.angular_velocity" Angular_velocity body
+
+  let mass body = scalar "Body.mass" Mass body
+
+  let rotational_inertia body = scalar "Body.rotational_inertia" Inertia body
+
+  let set_transform body transform =
+    let x, y = vec_pair (Transform.position transform) in
+    World.check_result "Body.set_transform"
+      (call set_transform_native body (x, y, Transform.angle transform))
+
+  let set_linear_velocity body velocity =
+    World.check_result "Body.set_linear_velocity"
+      (call set_linear_velocity_native body (vec_pair velocity))
+
+  let set_angular_velocity body velocity =
+    let operation = "Body.set_angular_velocity" in
+    check_single operation "angular velocity" velocity;
+    World.check_result operation
+      (call set_angular_velocity_native body velocity)
+
+  let apply operation body ~vector ~point ~wake ~impulse =
+    let x, y = vec_pair vector in
+    let px, py = vec_pair point in
+    World.check_result operation
+      (call apply_native body impulse (x, y, px, py, wake))
+
+  let apply_force body ~force ~point ~wake =
+    apply "Body.apply_force" body ~vector:force ~point ~wake ~impulse:false
+
+  let apply_linear_impulse body ~impulse ~point ~wake =
+    apply "Body.apply_linear_impulse" body ~vector:impulse ~point ~wake
+      ~impulse:true
+
+  let update_mass_from_shapes body =
+    World.check_result "Body.update_mass_from_shapes"
+      (call update_mass_native body)
+end
+
+module Geometry = struct
+  type t = Circle of (float * float * float)
+
+  let circle ~center ~radius =
+    let operation = "Geometry.circle" in
+    check_single operation "radius" radius;
+    if radius <= 0. || single radius <= 0. then
+      invalid operation "radius must stay positive in single precision";
+    let x, y = vec_pair center in
+    Circle (x, y, radius)
+end
+
+module Shape = struct
+  type t = { world : World.t; token : int64 }
+
+  type config = {
+    density : float option;
+    sensor : bool option;
+    contact_events : bool option;
+    sensor_events : bool option;
+    hit_events : bool option;
+  }
+
+  external create_circle_native :
+    World.native ->
+    int ->
+    int64 ->
+    int64 ->
+    config * (float * float * float) ->
+    unit World.call_result = "ocaml_box2d_shape_create_circle"
+
+  external destroy_native :
+    World.native -> int -> int64 -> unit World.call_result
+    = "ocaml_box2d_shape_destroy"
+
+  external find_native : World.native -> int -> int64 -> unit World.call_result
+    = "ocaml_box2d_shape_find"
+
+  external body_native : World.native -> int -> int64 -> int64 World.call_result
+    = "ocaml_box2d_shape_body"
+
+  external density_native :
+    World.native -> int -> int64 -> float World.call_result
+    = "ocaml_box2d_shape_density"
+
+  let config ?density ?sensor ?contact_events ?sensor_events ?hit_events () =
+    Option.iter
+      (fun density ->
+        let operation = "Shape.config" in
+        check_single operation "density" density;
+        if density < 0. || (density > 0. && single density <= 0.) then
+          invalid operation
+            "density must be nonnegative and must not round to zero when \
+             positive")
+      density;
+    { density; sensor; contact_events; sensor_events; hit_events }
+
+  let call f shape = f shape.world.native (domain_id ()) shape.token
+
+  let create (body : Body.t) config geometry =
+    let operation = "Shape.create" in
+    let shape = { world = body.world; token = reserve_token operation } in
+    let status =
+      match geometry with
+      | Geometry.Circle circle ->
+          create_circle_native body.world.native (domain_id ()) body.token
+            shape.token (config, circle)
+    in
+    World.check_result operation status;
+    shape
+
+  let destroy shape =
+    World.check_result "Shape.destroy" (call destroy_native shape)
+
+  let find (world : World.t) token =
+    World.find_result "Shape.find"
+      (fun () -> { world; token })
+      (find_native world.native (domain_id ()) token)
+
+  let token shape =
+    World.check_owner "Shape.token" shape.world;
+    shape.token
+
+  let equal a b =
+    World.check_owner "Shape.equal" a.world;
+    World.check_owner "Shape.equal" b.world;
+    Int64.equal a.token b.token
+
+  let body shape : Body.t =
+    let token = World.result_value "Shape.body" (call body_native shape) in
+    { world = shape.world; token }
+
+  let density shape =
+    World.result_value "Shape.density" (call density_native shape)
 end

@@ -25,7 +25,9 @@ and segments. A convex polygon has no inward corners.
 
 GEOM-02. Use the native public hull and geometry constructors. Reject degenerate input, unsupported
 vertex counts, nonpositive radii and invalid dimensions. Use the native limits from the tagged
-headers.
+headers. For circles, reject geometry or density that gives nonfinite native bounds or mass
+properties. If density is positive, both mass and rotational inertia, and their reciprocals, must
+fit in single precision before creating a native shape.
 
 GEOM-03. A box uses half extents. A circle uses a local center and radius. A capsule uses two local
 endpoints and a radius. Document the permitted segment body types and collision limitations.

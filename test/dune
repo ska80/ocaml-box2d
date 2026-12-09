@@ -9,8 +9,8 @@
    (:standard -ccopt -fsanitize=address,undefined))))
 
 (tests
- (names version_smoke world_smoke)
- (modules version_smoke world_smoke)
+ (names version_smoke world_smoke body_shape_smoke)
+ (modules version_smoke world_smoke body_shape_smoke)
  (libraries box2d)
  (modes native byte)
  (deps ../src/dllbox2d_stubs%{ext_dll})
@@ -50,4 +50,5 @@
    (progn
     (run ./version_smoke.exe)
     (run ./world_smoke.exe)
+    (run ./body_shape_smoke.exe)
     (run ./runtime_smoke.exe)))))

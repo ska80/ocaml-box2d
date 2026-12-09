@@ -1,8 +1,16 @@
 let check_version () =
   match Box2d.version () with
   | { major = 3; minor = 2; revision = 0 } ->
-      Box2d.World.with_world (Box2d.World.config ()) (fun world ->
-          Box2d.World.step world ~dt:(1. /. 60.) ~substeps:4);
+      let open Box2d in
+      World.with_world (World.config ()) (fun world ->
+          let body = Body.create world (Body.config ~kind:Dynamic ()) in
+          let shape =
+            Shape.create body (Shape.config ())
+              (Geometry.circle ~center:Vec2.zero ~radius:0.5)
+          in
+          World.step world ~dt:(1. /. 60.) ~substeps:4;
+          if not (Body.equal body (Shape.body shape)) then
+            failwith "Wrong shape owner");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

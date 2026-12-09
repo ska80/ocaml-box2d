@@ -1,6 +1,5 @@
-#include "native_stubs.h"
+#include "world_control.h"
 
-#include <box2d/box2d.h>
 #include <caml/alloc.h>
 #include <caml/custom.h>
 #include <caml/fail.h>
@@ -12,31 +11,32 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 
-/* Matches the fields of World.config and the constant constructors of
-   World.create_result and World.call_result in box2d.ml. */
+/* Matches World.config and World.create_result in box2d.ml. */
 enum world_config_field { CFG_GRAVITY, CFG_WORKERS, CFG_SLEEP, CFG_CONTINUOUS };
 enum create_result { CREATED, CREATE_BUSY, CREATE_FAILED };
-enum call_result {
-    WORLD_OK,
-    WORLD_BUSY,
-    WORLD_WRONG_DOMAIN,
-    WORLD_CLOSED,
-    WORLD_FAILED,
-    WORLD_INVALID_ID,
-    WORLD_INVALID_SUBSTEPS,
-    WORLD_INVALID_DT,
-};
-
-typedef struct world_control {
-    intnat      owner;  /* Immutable after allocation. */
-    b2WorldId   id;     /* Keep IDs opaque. Access only under the gate. */
-    bool        failed; /* Access only under the gate. */
-    atomic_bool live;
-} world_control;
-
-#define World_control(v) (*(world_control**)Data_custom_val(v))
 
 static int live_worlds;
+
+enum call_result box2d_world_status(const world_control* world, intnat owner) {
+    if (world->owner != owner) return WORLD_WRONG_DOMAIN;
+    if (!atomic_load(&world->live)) return WORLD_CLOSED;
+    if (world->failed) return WORLD_FAILED;
+    return WORLD_OK;
+}
+
+enum call_result box2d_registry_inconsistent(world_control* world) {
+    world->failed = true;
+    return WORLD_INVALID_ID;
+}
+
+enum call_result box2d_world_validate_id(world_control* world) {
+    return b2World_IsValid(world->id) ? WORLD_OK : box2d_registry_inconsistent(world);
+}
+
+static void clear_registries(world_control* world) {
+    box2d_registry_clear(&world->shapes);
+    box2d_registry_clear(&world->bodies);
+}
 
 int box2d_live_world_count(void) {
     return live_worlds;
@@ -44,7 +44,11 @@ int box2d_live_world_count(void) {
 
 static void finalize_control(value handle) {
     /* Dropping an open world still leaks it. Never call Box2D from the GC. */
-    free(World_control(handle));
+    world_control* world = World_control(handle);
+    if (world != NULL) {
+        clear_registries(world);
+        free(world);
+    }
 }
 
 static const struct custom_operations world_ops = {
@@ -69,6 +73,8 @@ CAMLprim value ocaml_box2d_world_alloc(value owner) {
     world->id     = b2_nullWorldId;
     world->failed = false;
     atomic_init(&world->live, false);
+    world->bodies         = (box2d_registry){0};
+    world->shapes         = (box2d_registry){0};
     World_control(handle) = world;
     CAMLreturn(handle);
 }
@@ -123,6 +129,7 @@ static void close_world(world_control* world) {
     if (!atomic_load(&world->live)) return;
 
     if (b2World_IsValid(world->id)) b2DestroyWorld(world->id);
+    clear_registries(world);
     world->id = b2_nullWorldId;
     atomic_store(&world->live, false);
     --live_worlds;
@@ -167,9 +174,8 @@ CAMLprim value ocaml_box2d_world_cleanup(value handle, value owner) {
 
 static enum call_result advance_world(world_control* world, intnat owner, double seconds,
                                       intnat substeps) {
-    if (world->owner != owner) return WORLD_WRONG_DOMAIN;
-    if (!atomic_load(&world->live)) return WORLD_CLOSED;
-    if (world->failed) return WORLD_FAILED;
+    enum call_result status = box2d_world_status(world, owner);
+    if (status != WORLD_OK) return status;
     if (substeps < 1 || substeps > 64) return WORLD_INVALID_SUBSTEPS;
     if (!isfinite(seconds) || seconds <= 0.0 || seconds > FLT_MAX) return WORLD_INVALID_DT;
 
@@ -179,10 +185,8 @@ static enum call_result advance_world(world_control* world, intnat owner, double
     double inv_dt = 1.0 / (double)dt;
     if (inv_dt > FLT_MAX || (double)(float)inv_dt * (double)substeps > FLT_MAX)
         return WORLD_INVALID_DT;
-    if (!b2World_IsValid(world->id)) {
-        world->failed = true;
-        return WORLD_INVALID_ID;
-    }
+    status = box2d_world_validate_id(world);
+    if (status != WORLD_OK) return status;
     b2World_Step(world->id, dt, (int)substeps);
     return WORLD_OK;
 }

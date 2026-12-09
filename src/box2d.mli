@@ -91,7 +91,8 @@ module World : sig
       fails. Close the world with [destroy] on the owner domain. *)
 
   val destroy : t -> unit
-  (** Close the world. Repeating the call on the owner domain is safe. *)
+  (** Close the world and invalidate its body and shape handles. Repeating the
+      call on the owner domain is safe. *)
 
   val with_world : config -> (t -> 'a) -> 'a
   (** Close the world before returning or passing on an exception from the
@@ -113,4 +114,118 @@ module World : sig
       Raise [Invalid_argument] if the world is closed, another native call is
       active, [substeps] is outside 1 through 64, or the positive duration or
       reciprocal substep rate does not fit in single precision. *)
+end
+
+module Body : sig
+  (** A body belongs to a world. Use its handle only from that world's owner
+      domain. *)
+
+  type t
+
+  type kind = Static | Kinematic | Dynamic
+
+  type config
+
+  val config : ?kind:kind -> ?position:Vec2.t -> ?angle:float -> unit -> config
+  (** Start with a static body at the origin and angle zero by default. Position
+      is in world coordinates. Angle is in radians and wraps as in
+      [Transform.v]. *)
+
+  val create : World.t -> config -> t
+  (** Open a body with no shapes. A dynamic body does not respond to gravity
+      until it has mass. *)
+
+  val destroy : t -> unit
+  (** Destroy this body and invalidate its shapes. Repeating the call on the
+      owner domain is safe. *)
+
+  val token : t -> int64
+
+  val equal : t -> t -> bool
+
+  val find : World.t -> int64 -> t option
+  (** Look up a live body in an open world. Return [None] for a foreign or
+      expired token. *)
+
+  val kind : t -> kind
+
+  val position : t -> Vec2.t
+
+  val transform : t -> Transform.t
+
+  val set_transform : t -> Transform.t -> unit
+  (** Teleport the body. This does not generate a movement event. *)
+
+  val linear_velocity : t -> Vec2.t
+
+  val angular_velocity : t -> float
+
+  val set_linear_velocity : t -> Vec2.t -> unit
+
+  val set_angular_velocity : t -> float -> unit
+  (** Box2D ignores both velocity setters on static bodies. Linear velocity is
+      in meters per second. Angular velocity is in radians per second. *)
+
+  val apply_force : t -> force:Vec2.t -> point:Vec2.t -> wake:bool -> unit
+
+  val apply_linear_impulse :
+    t -> impulse:Vec2.t -> point:Vec2.t -> wake:bool -> unit
+  (** Apply a force or impulse at a world point. Box2D ignores it on static,
+      kinematic, or disabled bodies. If the dynamic body sleeps and [wake] is
+      false, Box2D also ignores it. *)
+
+  val mass : t -> float
+
+  val rotational_inertia : t -> float
+
+  val update_mass_from_shapes : t -> unit
+end
+
+module Geometry : sig
+  type t
+
+  val circle : center:Vec2.t -> radius:float -> t
+  (** Use a body-local center and positive radius in meters. The radius must
+      stay positive in single precision. *)
+end
+
+module Shape : sig
+  (** A shape belongs to a body. Closing the body or its world invalidates the
+      shape. *)
+
+  type t
+
+  type config
+
+  val config :
+    ?density:float ->
+    ?sensor:bool ->
+    ?contact_events:bool ->
+    ?sensor_events:bool ->
+    ?hit_events:bool ->
+    unit ->
+    config
+  (** Keep the Box2D defaults for omitted fields. Density must be finite and
+      nonnegative. A positive density must stay positive in single precision.
+      Event flags do not expose events until event capture is available. *)
+
+  val create : Body.t -> config -> Geometry.t -> t
+  (** Attach a shape and update the body's mass. Reject a circle if its bounds
+      or mass properties exceed the native numeric range. *)
+
+  val destroy : t -> unit
+  (** Remove this shape and update the body's mass. Repeating the call on the
+      owner domain is safe. *)
+
+  val token : t -> int64
+
+  val equal : t -> t -> bool
+
+  val find : World.t -> int64 -> t option
+  (** Look up a live shape in an open world. Return [None] for a foreign or
+      expired token. *)
+
+  val body : t -> Body.t
+
+  val density : t -> float
 end

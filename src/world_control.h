@@ -1,0 +1,42 @@
+#pragma once
+
+#include "native_stubs.h"
+#include "registry.h"
+
+#include <box2d/box2d.h>
+#include <stdatomic.h>
+
+/* Constant constructors of World.call_result in box2d.ml. A read result with
+   a payload uses block tag zero, not one of these immediate values. */
+enum call_result {
+    WORLD_OK,
+    WORLD_BUSY,
+    WORLD_WRONG_DOMAIN,
+    WORLD_CLOSED,
+    WORLD_FAILED,
+    WORLD_INVALID_ID,
+    WORLD_INVALID_SUBSTEPS,
+    WORLD_INVALID_DT,
+    BODY_CLOSED,
+    SHAPE_CLOSED,
+    RESOURCE_MISSING,
+    RESOURCE_CREATION_FAILED,
+    REGISTRY_ALLOCATION_FAILED,
+    INVALID_CIRCLE,
+};
+
+typedef struct world_control {
+    intnat         owner; /* Immutable after allocation. */
+    b2WorldId      id;    /* Native IDs and registries are accessed only under the gate. */
+    bool           failed;
+    atomic_bool    live;
+    box2d_registry bodies;
+    box2d_registry shapes;
+} world_control;
+
+#define World_control(v) (*(world_control**)Data_custom_val(v))
+
+/* Call with the native gate held. The status check does not call Box2D. */
+enum call_result box2d_world_status(const world_control* world, intnat owner);
+enum call_result box2d_world_validate_id(world_control* world);
+enum call_result box2d_registry_inconsistent(world_control* world);

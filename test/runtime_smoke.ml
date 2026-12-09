@@ -30,6 +30,11 @@ let expect_busy operation f =
 let test_gate () =
   let closed = World.with_world config Fun.id in
   World.with_world config (fun world ->
+      let body = Body.create world (Body.config ()) in
+      let shape =
+        Shape.create body (Shape.config ())
+          (Geometry.circle ~center:Vec2.zero ~radius:0.5)
+      in
       hold_gate ();
       Fun.protect ~finally:drop_gate (fun () ->
           expect_busy "Box2d.version" Box2d.version;
@@ -37,6 +42,10 @@ let test_gate () =
           expect_busy "World.create" (fun () -> World.with_world config ignore);
           expect_busy "World.step" (fun () -> step world);
           expect_busy "World.destroy" (fun () -> World.destroy world);
+          expect_busy "Body.destroy" (fun () -> Body.destroy body);
+          expect_busy "Body.position" (fun () -> Body.position body);
+          expect_busy "Shape.destroy" (fun () -> Shape.destroy shape);
+          expect_busy "Shape.density" (fun () -> Shape.density shape);
           World.destroy closed;
           Domain.spawn (fun () ->
               expect_busy "World.create" (fun () -> World.create config))
