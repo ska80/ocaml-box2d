@@ -48,10 +48,10 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 
 ## M3: Joints, queries and debug data
 
-| Binding area | Tagged native entry points and types | Planned tests |
+| Binding area | Tagged native entry points and types | Status and tests |
 | --- | --- | --- |
-| Joint lifetime and local frames | `b2JointDef`, `b2DestroyJoint`, `b2Joint_GetBodyA`, `b2Joint_GetBodyB`, local-frame and collision accessors. | `TEST-02`, `TEST-05`: validate bodies and destruction order. |
-| Distance joint | `b2DefaultDistanceJointDef`, `b2CreateDistanceJoint`, `b2DistanceJoint_*` configuration and read operations. | `TEST-05`: rest length, limits, spring and motor. |
+| Joint lifetime and local frames | `b2JointDef`, `b2Joint_IsValid`, `b2StoreJointId`, `b2DestroyJoint`, `b2Joint_GetBodyA`, `b2Joint_GetBodyB`, local frame and collision accessors. | Implemented for distance joints. [Joint tests](25-m3-distance-joints.md) cover ownership, cascade, validation, and frame changes. |
+| Distance joint | `b2DefaultDistanceJointDef`, `b2CreateDistanceJoint`, `b2DistanceJoint_*` rest length, limits, spring and motor settings. | Implemented. [Distance tests](25-m3-distance-joints.md) cover spring settling and both motor limits. |
 | Revolute joint | `b2DefaultRevoluteJointDef`, `b2CreateRevoluteJoint`, `b2RevoluteJoint_*` configuration and read operations. | `TEST-05`: angle, limits, spring and motor. |
 | Prismatic joint | `b2DefaultPrismaticJointDef`, `b2CreatePrismaticJoint`, `b2PrismaticJoint_*` configuration and read operations. | `TEST-05`: axis, limits, spring and motor. |
 | Weld joint | `b2DefaultWeldJointDef`, `b2CreateWeldJoint`, `b2WeldJoint_*` configuration and read operations. | `TEST-05`: constrain translation and rotation. |

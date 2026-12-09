@@ -123,6 +123,17 @@ where the joint type supports them. Provide typed access to joint-specific opera
 SIM-14. Validate both body handles, their common world and native joint constraints. Reject a joint
 between a body and itself. Document reference frames and angle units.
 
+Local joint frames are transforms in each body's coordinates, measured from its origin rather than
+its center of mass. Angles use radians. Changing a frame does not move either body directly.  The
+binding preserves native wake behavior. Call `Joint.wake_bodies` when a configuration change must
+take effect on sleeping bodies.
+
+For a distance joint, the local frame positions select the two anchor points. The rest length and
+limit endpoints must be between `B2_LINEAR_SLOP` and `B2_HUGE` after conversion to single
+precision. The binding rejects lengths that Box2D would clamp in its setters, so creation and
+updates use the same range. Spring stiffness and damping and the motor's force limit must be
+nonnegative. Limits and the motor have no effect while the spring is disabled, as in Box2D.
+
 SIM-15. Joint threshold events report a threshold crossing condition as defined by Box2D. They do
 not automatically destroy a joint. The application decides when to destroy it.
 

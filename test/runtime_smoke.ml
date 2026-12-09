@@ -55,6 +55,16 @@ external transform_gets : unit -> int = "ocaml_box2d_test_transform_gets"
 external invalidate_transform : unit -> unit
   = "ocaml_box2d_test_invalidate_transform"
 
+external fail_registry_reserve : unit -> unit
+  = "ocaml_box2d_test_fail_registry_reserve"
+
+type joint_fault = No_fault | Return_null | Return_previous [@@warning "-37"]
+
+external joint_fault : joint_fault -> unit = "ocaml_box2d_test_joint_fault"
+
+external distance_creates : unit -> int = "ocaml_box2d_test_distance_creates"
+
+module Distance = Joint.Distance
 module Batch = Transform_buffer
 module Movement = Event.Movement
 module Sensor_begin = Event.Sensor_begin
@@ -90,6 +100,12 @@ let test_gate () =
         Shape.create body (Shape.config ())
           (Geometry.circle ~center:Vec2.zero ~radius:0.5)
       in
+      let other = Body.create world (Body.config ~position:(Vec2.v 4. 0.) ()) in
+      let joint_config = Distance.config () in
+      let joint =
+        Distance.create ~body_a:body ~body_b:other joint_config
+        |> Distance.to_joint
+      in
       hold_gate ();
       Fun.protect ~finally:drop_gate (fun () ->
           expect_busy "Box2d.version" Box2d.version;
@@ -113,6 +129,10 @@ let test_gate () =
               in
               Batch.read_into world ~tokens (Batch.create ~capacity:0));
           expect_busy "World.destroy" (fun () -> World.destroy world);
+          expect_busy "Joint.Distance.create" (fun () ->
+              Distance.create ~body_a:body ~body_b:other joint_config);
+          expect_busy "Joint.destroy" (fun () -> Joint.destroy joint);
+          expect_busy "Joint.bodies" (fun () -> Joint.bodies joint);
           expect_busy "Body.destroy" (fun () -> Body.destroy body);
           expect_busy "Body.position" (fun () -> Body.position body);
           expect_busy "Body.set_enabled" (fun () -> Body.set_enabled body false);
@@ -760,6 +780,69 @@ let test_transform_failures () =
       | _ -> failwith "A transform read succeeded on a failed world");
   expect_count 0
 
+let test_joint_creation_failures () =
+  let make_bodies world =
+    let a = Body.create world (Body.config ()) in
+    let b =
+      Body.create world (Body.config ~kind:Dynamic ~position:(Vec2.v 1. 0.) ())
+    in
+    (a, b)
+  in
+  let create a b =
+    Distance.create ~body_a:a ~body_b:b (Distance.config ())
+    |> Distance.to_joint
+  in
+  World.with_world config (fun world ->
+      let a, b = make_bodies world in
+      let before = distance_creates () in
+      fail_registry_reserve ();
+      (match create a b with
+      | exception Out_of_memory -> ()
+      | _ -> failwith "Expected joint registry allocation failure");
+      if distance_creates () <> before then
+        failwith "Joint creation ran without reserved registry space";
+      joint_fault Return_null;
+      (match create a b with
+      | exception
+          Error
+            {
+              kind = Native_creation_failed;
+              operation = "Joint.Distance.create";
+              _;
+            } ->
+          ()
+      | _ -> failwith "Did not reject a null native distance joint");
+      let joint = create a b in
+      if Joint.find world (Joint.token joint) = None then
+        failwith "A valid create after failure did not register";
+      let doomed = Body.create world (Body.config ()) in
+      Body.destroy doomed;
+      let created = distance_creates () in
+      (match create a doomed with
+      | exception Invalid_argument _ -> ()
+      | _ -> failwith "Accepted a stale second body for a joint");
+      if distance_creates () <> created then
+        failwith "Native creation ran with a stale second body");
+  expect_count 0;
+  World.with_world config (fun world ->
+      let a, b = make_bodies world in
+      let first = create a b in
+      joint_fault Return_previous;
+      (match create a b with
+      | exception
+          Error
+            {
+              kind = Invalid_native_state;
+              operation = "Joint.Distance.create";
+              _;
+            } ->
+          ()
+      | _ -> failwith "Accepted an already registered joint ID");
+      match Joint.bodies first with
+      | exception Error { kind = Failed_world; _ } -> ()
+      | _ -> failwith "The world kept running after joint ID collision");
+  expect_count 0
+
 let () =
   test_gate ();
   test_scope ();
@@ -779,5 +862,6 @@ let () =
   test_invalid_contact_view ();
   test_invalid_transform_buffers ();
   test_transform_failures ();
+  test_joint_creation_failures ();
   Gc.full_major ();
   print_endline "World gate and cleanup tests passed"

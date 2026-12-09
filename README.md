@@ -12,11 +12,13 @@ each shape's material, density, and collision filter at creation or later. The [
 checks](docs/20-m1-body-controls.md) pass on the reference host. Copy the [movement
 events](docs/21-m2-movement.md), [sensor events](docs/22-m2-sensor-events.md), and [contact
 events](docs/23-m2-contact-events.md) into reusable buffers. Read [current body transforms in
-bulk](docs/24-m2-transform-reads.md). There is no opam release yet.
+bulk](docs/24-m2-transform-reads.md). Connect bodies with [distance
+joints](docs/25-m3-distance-joints.md). There is no opam release yet.
 
 ## Planned features
 
-- Spatial queries, joints and debug geometry.
+- Other joint types and joint threshold events.
+- Spatial queries and debug geometry.
 - Deterministic simulation tests and native C performance comparisons.
 
 ## Requirements
@@ -133,8 +135,9 @@ dune exec examples/box_on_segment.exe
 
 ## Resource rules
 
-A world owns its bodies, and each body owns its shapes. Close a world explicitly or use
-`World.with_world`. Closing a world invalidates all its body and shape handles.
+A world owns its bodies and joints. Each body owns its shapes. Destroying a body also closes its
+attached joints. Close a world explicitly or use `World.with_world`. Closing a world invalidates all
+its body, shape, and joint handles.
 
 Use each world only from the OCaml domain that created it. The first release permits one active
 binding call across the process. Box2D can use its own native workers during a step.

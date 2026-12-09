@@ -325,3 +325,51 @@ CAMLprim value ocaml_box2d_test_invalidate_transform(value unit) {
     reads_before_invalid_transform = 2;
     return Val_unit;
 }
+
+static _Thread_local bool fail_next_registry_reserve;
+bool                      __real_box2d_registry_reserve(box2d_registry* registry);
+
+bool __wrap_box2d_registry_reserve(box2d_registry* registry) {
+    if (fail_next_registry_reserve) {
+        fail_next_registry_reserve = false;
+        return false;
+    }
+    return __real_box2d_registry_reserve(registry);
+}
+
+CAMLprim value ocaml_box2d_test_fail_registry_reserve(value unit) {
+    (void)unit;
+    fail_next_registry_reserve = true;
+    return Val_unit;
+}
+
+/* Matches joint_fault in runtime_smoke.ml. */
+enum joint_fault { JOINT_NO_FAULT, JOINT_RETURN_NULL, JOINT_RETURN_PREVIOUS };
+static _Thread_local enum joint_fault next_joint_fault;
+static _Thread_local b2JointId        last_joint;
+static _Thread_local unsigned int     distance_creates;
+b2JointId __real_b2CreateDistanceJoint(b2WorldId world, const b2DistanceJointDef* def);
+
+b2JointId __wrap_b2CreateDistanceJoint(b2WorldId world, const b2DistanceJointDef* def) {
+    ++distance_creates;
+    enum joint_fault fault = next_joint_fault;
+    next_joint_fault       = JOINT_NO_FAULT;
+    if (fault == JOINT_RETURN_NULL) return b2_nullJointId;
+    b2JointId previous = last_joint;
+    last_joint         = __real_b2CreateDistanceJoint(world, def);
+    if (fault == JOINT_RETURN_PREVIOUS) {
+        if (B2_IS_NULL(last_joint) || B2_IS_NULL(previous)) abort();
+        return previous;
+    }
+    return last_joint;
+}
+
+CAMLprim value ocaml_box2d_test_joint_fault(value fault) {
+    next_joint_fault = (enum joint_fault)Int_val(fault);
+    return Val_unit;
+}
+
+CAMLprim value ocaml_box2d_test_distance_creates(value unit) {
+    (void)unit;
+    return Val_long((intnat)distance_creates);
+}

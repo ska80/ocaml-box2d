@@ -404,6 +404,134 @@ module Shape : sig
       step. The shape identity stays the same. *)
 end
 
+module Joint : sig
+  (** A joint connects two bodies in the same world. Destroying either body or
+      the world closes the joint. Use the joint on its owner domain. *)
+
+  type t
+
+  type joint = t
+
+  val find : World.t -> int64 -> t option
+  (** Return [None] if the token does not name a live joint in the open world.
+  *)
+
+  val token : t -> int64
+  (** The binding identity, even after destruction. It is not a native ID. *)
+
+  val equal : t -> t -> bool
+  (** Compare binding identities on the owner domain. *)
+
+  val destroy : t -> unit
+  (** Close the joint without destroying its bodies. Repeating this call on the
+      owner domain is safe. *)
+
+  val bodies : t -> Body.t * Body.t
+  (** The two attached bodies in A, B order. *)
+
+  val local_frame_a : t -> Transform.t
+  (** Frame measured from body A's origin, in body A's coordinates. The position
+      is in meters and the angle is in radians. *)
+
+  val local_frame_b : t -> Transform.t
+  (** Frame measured from body B's origin, in body B's coordinates. *)
+
+  val set_local_frame_a : t -> Transform.t -> unit
+
+  val set_local_frame_b : t -> Transform.t -> unit
+
+  val collide_connected : t -> bool
+
+  val set_collide_connected : t -> bool -> unit
+  (** Allow or prevent collisions between the attached bodies. Allowing
+      collisions does not override shape filters. *)
+
+  val wake_bodies : t -> unit
+  (** Wake the attached bodies after a configuration change if needed. *)
+
+  module Distance : sig
+    (** Constrain the distance between the positions of two local frames. The
+        frame angles do not affect this joint. Without a spring the joint is
+        rigid. Box2D ignores the limits and motor in that mode. *)
+
+    type t
+
+    type config
+
+    type spring
+
+    type limits
+
+    type motor
+
+    val spring :
+      hertz:float ->
+      damping_ratio:float ->
+      ?force_range:float * float ->
+      unit ->
+      spring
+    (** The frequency and damping ratio must be nonnegative. The optional range
+        is the lower and upper spring force in newtons, in that order. By
+        default it spans the native finite range. *)
+
+    val limits : min_length:float -> max_length:float -> limits
+    (** Lengths in meters, from 0.005 to 100,000 in single precision. The
+        minimum must not exceed the maximum. *)
+
+    val motor : speed:float -> max_force:float -> motor
+    (** Target speed in meters per second and nonnegative force in newtons. *)
+
+    val config :
+      ?local_frame_a:Transform.t ->
+      ?local_frame_b:Transform.t ->
+      ?collide_connected:bool ->
+      ?rest_length:float ->
+      ?spring:spring ->
+      ?limits:limits ->
+      ?motor:motor ->
+      unit ->
+      config
+    (** Omitted fields retain the Box2D defaults. The rest length has the same
+        range as [limits]. *)
+
+    val create : body_a:Body.t -> body_b:Body.t -> config -> t
+    (** Connect two distinct live bodies in the same open world. *)
+
+    val to_joint : t -> joint
+    (** Use the same handle with the common joint operations. *)
+
+    val of_joint : joint -> t option
+    (** Return a typed handle if the live joint is a distance joint. *)
+
+    val rest_length : t -> float
+
+    val current_length : t -> float
+    (** Distance between the two anchors in meters. *)
+
+    val set_rest_length : t -> float -> unit
+    (** Set the length in meters, with the same range as [limits]. *)
+
+    val set_spring : t -> spring option -> unit
+    (** Replace the spring settings, or disable the spring with [None]. *)
+
+    val set_limits : t -> limits option -> unit
+    (** Replace the limits, or disable them with [None]. *)
+
+    val set_motor : t -> motor option -> unit
+    (** Replace the motor settings, or disable it with [None]. *)
+
+    val spring_settings : t -> (float * float * float * float) option
+    (** Frequency, damping ratio, lower force, and upper force for an enabled
+        spring. *)
+
+    val length_limits : t -> (float * float) option
+    (** Minimum and maximum length if the limit flag is enabled. *)
+
+    val motor_settings : t -> (float * float) option
+    (** Target speed and maximum force if the motor flag is enabled. *)
+  end
+end
+
 type copy_result = Copied of int | Need_capacity of int
 
 module Event : sig

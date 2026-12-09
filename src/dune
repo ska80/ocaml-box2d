@@ -15,6 +15,7 @@
    body_stubs
    contact_stubs
    event_buffers
+   joint_stubs
    movement_stubs
    registry
    runtime_stubs

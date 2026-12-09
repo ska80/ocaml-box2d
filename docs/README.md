@@ -34,6 +34,7 @@ new physics engine.
 | [22-m2-sensor-events.md](22-m2-sensor-events.md) | M2 sensor snapshots, retained shape identities, and transfer measurements |
 | [23-m2-contact-events.md](23-m2-contact-events.md) | M2 contact snapshots, atomic publication tests, and transfer measurements |
 | [24-m2-transform-reads.md](24-m2-transform-reads.md) | M2 bulk transform reads, exit tests, and scalar comparison |
+| [25-m3-distance-joints.md](25-m3-distance-joints.md) | M3 distance joints, ownership, and simulation tests |
 
 ## Reading rules
 

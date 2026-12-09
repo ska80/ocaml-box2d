@@ -36,6 +36,7 @@ enum call_result box2d_world_validate_id(world_control* world) {
 static void clear_world_storage(world_control* world) {
     box2d_clear_retired_shapes(world);
     box2d_registry_clear(&world->shapes);
+    box2d_registry_clear(&world->joints);
     box2d_registry_clear(&world->bodies);
     for (int i = 0; i < EVENT_FAMILY_COUNT; ++i) {
         box2d_clear_events(&world->events[i]);
@@ -83,6 +84,7 @@ CAMLprim value ocaml_box2d_world_alloc(value owner) {
     atomic_init(&world->live, false);
     world->bodies         = (box2d_registry){0};
     world->shapes         = (box2d_registry){0};
+    world->joints         = (box2d_registry){0};
     world->step_sequence  = 0;
     world->retired_shapes = NULL;
     for (int i = 0; i < EVENT_FAMILY_COUNT; ++i) {

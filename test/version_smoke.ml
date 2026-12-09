@@ -73,7 +73,19 @@ let check_version () =
             || Batch.step_sequence buffer <> Some 1L
             || (Batch.bodies buffer).{0} <> Body.token body
             || (Batch.x buffer).{0} <> Vec2.x (Body.position body)
-          then failwith "Wrong installed bulk transform read");
+          then failwith "Wrong installed bulk transform read";
+          let module Distance = Joint.Distance in
+          let distance =
+            Distance.create ~body_a:ground ~body_b:body
+              (Distance.config ~rest_length:1.5 ())
+          in
+          let joint = Distance.to_joint distance in
+          let a, b = Joint.bodies joint in
+          if
+            (not (Body.equal a ground && Body.equal b body))
+            || Distance.rest_length distance <> 1.5
+          then failwith "Wrong installed distance joint";
+          Joint.destroy joint);
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

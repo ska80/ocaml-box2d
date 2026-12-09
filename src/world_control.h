@@ -37,6 +37,10 @@ enum call_result {
     INVALID_TRANSFORM_BUFFER,
     OVERLAPPING_TRANSFORM_BUFFERS,
     TRANSFORM_ALLOCATION_FAILED,
+    JOINT_CLOSED,
+    SAME_JOINT_BODY,
+    INVALID_JOINT_FRAME,
+    WRONG_JOINT_KIND,
 };
 
 enum box2d_event_family {
@@ -58,6 +62,7 @@ typedef struct world_control {
     atomic_bool          live;
     box2d_registry       bodies;
     box2d_registry       shapes;
+    box2d_registry       joints;
     shape_entry*         retired_shapes;
     int64_t              step_sequence;
     box2d_event_snapshot events[EVENT_FAMILY_COUNT];

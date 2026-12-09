@@ -162,6 +162,10 @@ module World = struct
     | Invalid_transform_buffer
     | Overlapping_transform_buffers
     | Transform_allocation_failed
+    | Closed_joint
+    | Same_joint_body
+    | Invalid_joint_frame
+    | Wrong_joint_kind
     | Value of 'a
   [@@warning "-37"]
 
@@ -264,6 +268,11 @@ module World = struct
         invalid operation "invalid transform buffer or input token column"
     | Overlapping_transform_buffers ->
         invalid operation "the input token column overlaps the destination"
+    | Closed_joint -> invalid operation "joint is closed"
+    | Same_joint_body -> invalid operation "the joint needs two distinct bodies"
+    | Invalid_joint_frame ->
+        invalid operation "the local joint frame is invalid"
+    | Wrong_joint_kind -> invalid operation "the joint is not a distance joint"
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -327,6 +336,13 @@ let nonnegative_single operation name x =
   if x < 0. || (x > 0. && rounded = 0.) then
     invalid operation
       (name ^ " must be nonnegative and must not round to zero when positive");
+  rounded
+
+let signed_single operation name x =
+  check_single operation name x;
+  let rounded = single x in
+  if x <> 0. && rounded = 0. then
+    invalid operation (name ^ " must not round to zero when nonzero");
   rounded
 
 module Body = struct
@@ -451,13 +467,6 @@ module Body = struct
   external update_mass_native :
     World.native -> int -> int64 -> unit World.call_result
     = "ocaml_box2d_body_update_mass"
-
-  let signed_single operation name x =
-    check_single operation name x;
-    let rounded = single x in
-    if x <> 0. && rounded = 0. then
-      invalid operation (name ^ " must not round to zero when nonzero");
-    rounded
 
   let config ?(kind = Static) ?(position = Vec2.zero) ?(angle = 0.)
       ?linear_damping ?angular_damping ?gravity_scale ?motion_locks ?sleep
@@ -878,6 +887,279 @@ module Shape = struct
 
   let set_filter shape filter =
     World.check_result "Shape.set_filter" (call set_filter_native shape filter)
+end
+
+module Joint = struct
+  type t = { world : World.t; token : int64 }
+
+  type joint = t
+
+  type frame = float * float * float
+
+  (* Field order matches joint_stubs.c. *)
+  type common_config = {
+    frame_a : frame option;
+    frame_b : frame option;
+    collide_connected : bool option;
+  }
+
+  let frame_data transform =
+    let p = Transform.position transform in
+    (Vec2.x p, Vec2.y p, Transform.angle transform)
+
+  external find_native : World.native -> int -> int64 -> unit World.call_result
+    = "ocaml_box2d_joint_find"
+
+  external destroy_native :
+    World.native -> int -> int64 -> unit World.call_result
+    = "ocaml_box2d_joint_destroy"
+
+  external is_distance_native :
+    World.native -> int -> int64 -> bool World.call_result
+    = "ocaml_box2d_joint_is_distance"
+
+  external bodies_native :
+    World.native -> int -> int64 -> (int64 * int64) World.call_result
+    = "ocaml_box2d_joint_bodies"
+
+  external local_frame_native :
+    World.native -> int -> int64 -> bool -> frame World.call_result
+    = "ocaml_box2d_joint_local_frame"
+
+  external set_local_frame_native :
+    World.native -> int -> int64 -> bool -> frame -> unit World.call_result
+    = "ocaml_box2d_joint_set_local_frame"
+
+  external collide_native :
+    World.native -> int -> int64 -> bool World.call_result
+    = "ocaml_box2d_joint_collide"
+
+  external set_collide_native :
+    World.native -> int -> int64 -> bool -> unit World.call_result
+    = "ocaml_box2d_joint_set_collide"
+
+  external wake_bodies_native :
+    World.native -> int -> int64 -> unit World.call_result
+    = "ocaml_box2d_joint_wake_bodies"
+
+  let call f joint = f joint.world.native (domain_id ()) joint.token
+
+  let find (world : World.t) token =
+    World.find_result "Joint.find"
+      (fun () -> { world; token })
+      (find_native world.native (domain_id ()) token)
+
+  let destroy joint =
+    World.check_result "Joint.destroy" (call destroy_native joint)
+
+  let token joint =
+    World.check_owner "Joint.token" joint.world;
+    joint.token
+
+  let equal a b =
+    World.check_owner "Joint.equal" a.world;
+    World.check_owner "Joint.equal" b.world;
+    Int64.equal a.token b.token
+
+  let bodies joint =
+    let a, b = World.result_value "Joint.bodies" (call bodies_native joint) in
+    let body token : Body.t = { world = joint.world; token } in
+    (body a, body b)
+
+  let local_frame operation second joint =
+    let x, y, angle =
+      World.result_value operation (call local_frame_native joint second)
+    in
+    Transform.v ~position:(Vec2.make operation x y) ~angle
+
+  let local_frame_a = local_frame "Joint.local_frame_a" false
+
+  let local_frame_b = local_frame "Joint.local_frame_b" true
+
+  let set_local_frame operation second joint frame =
+    World.check_result operation
+      (call set_local_frame_native joint second (frame_data frame))
+
+  let set_local_frame_a = set_local_frame "Joint.set_local_frame_a" false
+
+  let set_local_frame_b = set_local_frame "Joint.set_local_frame_b" true
+
+  let collide_connected joint =
+    World.result_value "Joint.collide_connected" (call collide_native joint)
+
+  let set_collide_connected joint collide =
+    World.check_result "Joint.set_collide_connected"
+      (call set_collide_native joint collide)
+
+  let wake_bodies joint =
+    World.check_result "Joint.wake_bodies" (call wake_bodies_native joint)
+
+  module Distance = struct
+    type t = joint
+
+    type spring = float * float * float * float
+
+    type limits = float * float
+
+    type motor = float * float
+
+    type config = {
+      common : common_config;
+      rest_length : float option;
+      spring : spring option;
+      limits : limits option;
+      motor : motor option;
+    }
+
+    (* Constructor order matches joint_stubs.c. *)
+    type feature =
+      | Spring of spring option
+      | Limits of limits option
+      | Motor of motor option
+
+    type feature_query = Spring_settings | Length_limits | Motor_settings
+
+    external create_native :
+      World.native ->
+      int ->
+      int64 ->
+      int64 * int64 ->
+      config ->
+      unit World.call_result = "ocaml_box2d_distance_create"
+
+    external length_native :
+      World.native -> int -> int64 -> bool -> float World.call_result
+      = "ocaml_box2d_distance_length"
+
+    external set_length_native :
+      World.native -> int -> int64 -> float -> unit World.call_result
+      = "ocaml_box2d_distance_set_length"
+
+    external set_feature_native :
+      World.native -> int -> int64 -> feature -> unit World.call_result
+      = "ocaml_box2d_distance_set_feature"
+
+    external feature_native :
+      World.native ->
+      int ->
+      int64 ->
+      feature_query ->
+      float array option World.call_result = "ocaml_box2d_distance_feature"
+
+    let length operation name x =
+      check_single operation name x;
+      let x = single x in
+      (* B2_LINEAR_SLOP and B2_HUGE at the binding's fixed SI scale. *)
+      if x < single 0.005 || x > 100_000. then
+        invalid operation
+          (name ^ " must be between 0.005 and 100000 meters in single precision");
+      x
+
+    let spring ~hertz ~damping_ratio ?(force_range = (-.max_single, max_single))
+        () =
+      let operation = "Joint.Distance.spring" in
+      let hertz = nonnegative_single operation "hertz" hertz in
+      let damping_ratio =
+        nonnegative_single operation "damping_ratio" damping_ratio
+      in
+      let lower, upper = force_range in
+      let low = signed_single operation "lower spring force" lower in
+      let high = signed_single operation "upper spring force" upper in
+      if lower > upper then
+        invalid operation
+          "the lower spring force must not exceed the upper force";
+      (hertz, damping_ratio, low, high)
+
+    let limits ~min_length ~max_length =
+      let operation = "Joint.Distance.limits" in
+      let low = length operation "min_length" min_length in
+      let high = length operation "max_length" max_length in
+      if min_length > max_length then
+        invalid operation "min_length must not exceed max_length";
+      (low, high)
+
+    let motor ~speed ~max_force =
+      let operation = "Joint.Distance.motor" in
+      let speed = signed_single operation "speed" speed in
+      let max_force = nonnegative_single operation "max_force" max_force in
+      (speed, max_force)
+
+    let config ?local_frame_a ?local_frame_b ?collide_connected ?rest_length
+        ?spring ?limits ?motor () =
+      let common =
+        {
+          frame_a = Option.map frame_data local_frame_a;
+          frame_b = Option.map frame_data local_frame_b;
+          collide_connected;
+        }
+      in
+      let rest_length =
+        Option.map (length "Joint.Distance.config" "rest_length") rest_length
+      in
+      { common; rest_length; spring; limits; motor }
+
+    let create ~(body_a : Body.t) ~(body_b : Body.t) config =
+      let operation = "Joint.Distance.create" in
+      let world = body_a.world in
+      World.check_owner operation world;
+      World.check_owner operation body_b.world;
+      if world.token <> body_b.world.token then
+        invalid operation "both bodies must belong to the same world";
+      let joint = { world; token = reserve_token operation } in
+      World.check_result operation
+        (call create_native joint (body_a.token, body_b.token) config);
+      joint
+
+    let to_joint joint = joint
+
+    let of_joint joint =
+      if
+        World.result_value "Joint.Distance.of_joint"
+          (call is_distance_native joint)
+      then Some joint
+      else None
+
+    let rest_length joint =
+      World.result_value "Joint.Distance.rest_length"
+        (call length_native joint false)
+
+    let current_length joint =
+      World.result_value "Joint.Distance.current_length"
+        (call length_native joint true)
+
+    let set_rest_length joint meters =
+      let operation = "Joint.Distance.set_rest_length" in
+      let meters = length operation "rest_length" meters in
+      World.check_result operation (call set_length_native joint meters)
+
+    let set_spring joint spring =
+      World.check_result "Joint.Distance.set_spring"
+        (call set_feature_native joint (Spring spring))
+
+    let set_limits joint limits =
+      World.check_result "Joint.Distance.set_limits"
+        (call set_feature_native joint (Limits limits))
+
+    let set_motor joint motor =
+      World.check_result "Joint.Distance.set_motor"
+        (call set_feature_native joint (Motor motor))
+
+    let settings operation query unpack joint =
+      Option.map unpack
+        (World.result_value operation (call feature_native joint query))
+
+    let spring_settings =
+      settings "Joint.Distance.spring_settings" Spring_settings (fun f ->
+          (f.(0), f.(1), f.(2), f.(3)))
+
+    let length_limits =
+      settings "Joint.Distance.length_limits" Length_limits (fun f ->
+          (f.(0), f.(1)))
+
+    let motor_settings =
+      settings "Joint.Distance.motor_settings" Motor_settings (fun f ->
+          (f.(0), f.(1)))
+  end
 end
 
 type copy_result = Copied of int | Need_capacity of int
