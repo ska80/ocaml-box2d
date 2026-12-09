@@ -52,8 +52,9 @@ tests. Native assertions and sanitizer jobs pass within their documented scope.
 
 The [distance joint slice](25-m3-distance-joints.md) adds joint ownership and local frames. The
 [revolute and prismatic slice](26-m3-axis-joints.md) adds hinges and sliders. The [weld, wheel, and
-motor slice](27-m3-weld-wheel-motor.md) adds the last three joint types. Beads epic `ocaml-box2d-m3`
-tracks joint events, queries, and debug geometry.
+motor slice](27-m3-weld-wheel-motor.md) adds the last three joint types. [Joint threshold
+reports](28-m3-joint-threshold-events.md) now publish with the other event families. Beads epic
+`ocaml-box2d-m3` tracks the remaining query and debug geometry work.
 
 ## M4: Qualification and release 0.1
 

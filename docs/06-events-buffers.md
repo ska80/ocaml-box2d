@@ -32,6 +32,11 @@ creates before the shapes touch.
 EVT-08. Event snapshots must remain readable after ordinary world mutations. They describe the
 completed step, not the current live state. Event tokens can refer to destroyed resources.
 
+For a joint threshold event, copy only the joint token. Box2D does not return the measured force,
+measured torque, or the threshold that caused the event. Resolve the joint through its live registry
+at capture time. If the caller later destroys the joint, the token stays in the snapshot.  A joint
+threshold event does not need a tombstone.
+
 ## Bulk buffer layout
 
 The following layouts define logical columns. Each family has its own buffer and capacity. All

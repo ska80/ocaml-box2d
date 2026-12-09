@@ -211,6 +211,7 @@ static enum call_result advance_world(world_control* world, intnat owner, double
     status = box2d_stage_movement(world);
     if (status == WORLD_OK) status = box2d_stage_sensors(world);
     if (status == WORLD_OK) status = box2d_stage_contacts(world);
+    if (status == WORLD_OK) status = box2d_stage_joint_events(world);
     if (status != WORLD_OK) {
         world->failed = true;
         return status;

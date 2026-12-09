@@ -342,6 +342,42 @@ CAMLprim value ocaml_box2d_joint_wake_bodies(value handle, value owner, value to
     CAMLreturn(Val_int(status));
 }
 
+CAMLprim value ocaml_box2d_joint_threshold(value handle, value owner, value token, value torque) {
+    CAMLparam4(handle, owner, token, torque);
+    CAMLlocal1(result);
+    if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
+    b2JointId        id;
+    float            threshold = 0.0f;
+    enum call_result status    = resolve_joint(handle, owner, token, &id, NULL);
+    if (status == WORLD_OK) {
+        threshold =
+            Bool_val(torque) ? b2Joint_GetTorqueThreshold(id) : b2Joint_GetForceThreshold(id);
+        if (!isfinite(threshold) || threshold < 0.0f)
+            status = box2d_registry_inconsistent(World_control(handle));
+    }
+    box2d_gate_leave();
+    if (status != WORLD_OK) CAMLreturn(Val_int(status));
+    result = caml_copy_double(threshold);
+    CAMLreturn(caml_alloc_1(0, result));
+}
+
+CAMLprim value ocaml_box2d_joint_set_threshold(value handle, value owner, value token, value torque,
+                                               value threshold) {
+    CAMLparam5(handle, owner, token, torque, threshold);
+    if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
+    b2JointId        id;
+    enum call_result status = resolve_joint(handle, owner, token, &id, NULL);
+    if (status == WORLD_OK) {
+        float limit = (float)Double_val(threshold);
+        if (Bool_val(torque))
+            b2Joint_SetTorqueThreshold(id, limit);
+        else
+            b2Joint_SetForceThreshold(id, limit);
+    }
+    box2d_gate_leave();
+    CAMLreturn(Val_int(status));
+}
+
 enum call_result box2d_resolve_typed_joint(value handle, value owner, value token,
                                            b2JointType expected, b2JointId* id) {
     joint_entry*     joint;

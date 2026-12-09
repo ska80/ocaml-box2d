@@ -373,3 +373,67 @@ CAMLprim value ocaml_box2d_test_distance_creates(value unit) {
     (void)unit;
     return Val_long((intnat)distance_creates);
 }
+
+/* Matches joint_event_view in runtime_smoke.ml. No writes to Box2D's arrays. */
+enum joint_event_view {
+    RECORD_JOINT_EVENTS,
+    REPLAY_JOINT_EVENT,
+    MISSING_JOINT_EVENTS,
+    NATIVE_JOINT_EVENTS
+};
+static _Thread_local enum joint_event_view next_joint_event_view = NATIVE_JOINT_EVENTS;
+static _Thread_local b2JointId             recorded_joints[2];
+static _Thread_local int                   recorded_joint_count;
+b2JointEvents                              __real_b2World_GetJointEvents(b2WorldId world);
+
+b2JointEvents __wrap_b2World_GetJointEvents(b2WorldId world) {
+    b2JointEvents         events = __real_b2World_GetJointEvents(world);
+    enum joint_event_view view   = next_joint_event_view;
+    next_joint_event_view        = NATIVE_JOINT_EVENTS;
+    if (view == RECORD_JOINT_EVENTS) {
+        if (events.count < 1 || events.count > 2) abort();
+        recorded_joint_count = events.count;
+        for (int i = 0; i < events.count; ++i)
+            recorded_joints[i] = events.jointEvents[i].jointId;
+    } else if (view == REPLAY_JOINT_EVENT) {
+        if (recorded_joint_count < 1 || events.count < 1) abort();
+        static _Thread_local b2JointEvent altered[2];
+        altered[0]         = events.jointEvents[0];
+        altered[1]         = (b2JointEvent){.jointId = recorded_joints[0]};
+        events.jointEvents = altered;
+        events.count       = 2;
+    } else if (view == MISSING_JOINT_EVENTS) {
+        events.jointEvents = NULL;
+        events.count       = 1;
+    }
+    return events;
+}
+
+CAMLprim value ocaml_box2d_test_use_joint_event_view(value view) {
+    next_joint_event_view = (enum joint_event_view)Int_val(view);
+    return Val_unit;
+}
+
+static value copy_joint_key(b2JointId id) {
+    uint64_t native = b2StoreJointId(id);
+    int64_t  key;
+    memcpy(&key, &native, sizeof(key));
+    return caml_copy_int64(key);
+}
+
+CAMLprim value ocaml_box2d_test_last_joint_key(value unit) {
+    CAMLparam1(unit);
+    CAMLreturn(copy_joint_key(last_joint));
+}
+
+CAMLprim value ocaml_box2d_test_joint_event_key(value row) {
+    CAMLparam1(row);
+    int i = Int_val(row);
+    if (i < 0 || i >= recorded_joint_count) caml_invalid_argument("No such recorded joint event");
+    CAMLreturn(copy_joint_key(recorded_joints[i]));
+}
+
+CAMLprim value ocaml_box2d_test_joint_event_buffer_valid(value buffer) {
+    CAMLparam1(buffer);
+    CAMLreturn(Val_bool(box2d_joint_event_buffer_valid(buffer)));
+}

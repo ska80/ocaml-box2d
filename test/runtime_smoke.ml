@@ -64,6 +64,21 @@ external joint_fault : joint_fault -> unit = "ocaml_box2d_test_joint_fault"
 
 external distance_creates : unit -> int = "ocaml_box2d_test_distance_creates"
 
+type joint_event_view =
+  | Record_joint_events
+  | Replay_joint_event
+  | Missing_joint_events
+
+external use_joint_event_view : joint_event_view -> unit
+  = "ocaml_box2d_test_use_joint_event_view"
+
+external last_joint_key : unit -> int64 = "ocaml_box2d_test_last_joint_key"
+
+external joint_event_key : int -> int64 = "ocaml_box2d_test_joint_event_key"
+
+external joint_event_buffer_valid : 'a -> bool
+  = "ocaml_box2d_test_joint_event_buffer_valid"
+
 module Distance = Joint.Distance
 module Batch = Transform_buffer
 module Movement = Event.Movement
@@ -72,6 +87,7 @@ module Sensor_end = Event.Sensor_end
 module Contact_begin = Event.Contact_begin
 module Contact_end = Event.Contact_end
 module Contact_hit = Event.Contact_hit
+module Threshold = Event.Joint_threshold
 
 exception Stop
 
@@ -133,6 +149,14 @@ let test_gate () =
               Distance.create ~body_a:body ~body_b:other joint_config);
           expect_busy "Joint.destroy" (fun () -> Joint.destroy joint);
           expect_busy "Joint.bodies" (fun () -> Joint.bodies joint);
+          expect_busy "Joint.set_force_threshold" (fun () ->
+              Joint.set_force_threshold joint (Some 0.));
+          expect_busy "Joint.torque_threshold" (fun () ->
+              Joint.torque_threshold joint);
+          expect_busy "Event.Joint_threshold.count" (fun () ->
+              Threshold.count world);
+          expect_busy "Event.Joint_threshold.copy_into" (fun () ->
+              Threshold.copy_into world (Threshold.create ~capacity:0));
           expect_busy "Body.destroy" (fun () -> Body.destroy body);
           expect_busy "Body.position" (fun () -> Body.position body);
           expect_busy "Body.set_enabled" (fun () -> Body.set_enabled body false);
@@ -608,9 +632,9 @@ let test_contact_snapshot_reuse () =
         failwith "Stable contact counts reallocated storage");
   expect_count 0
 
-let expect_failed_contact_world world sequence published =
+let expect_failed_capture_world world sequence published =
   if World.step_sequence world <> sequence then
-    failwith "Contact failure lost the native advance";
+    failwith "Event capture failure lost the native advance";
   if snapshot_publications () <> published then
     failwith "Failed capture published a snapshot";
   let reject f =
@@ -623,7 +647,9 @@ let expect_failed_contact_world world sequence published =
   reject (fun () -> Contact_begin.count world);
   reject (fun () -> Contact_end.read world);
   reject (fun () ->
-      Contact_hit.copy_into world (Contact_hit.create ~capacity:1))
+      Contact_hit.copy_into world (Contact_hit.create ~capacity:1));
+  reject (fun () -> Threshold.count world);
+  reject (fun () -> Threshold.copy_into world (Threshold.create ~capacity:1))
 
 let test_contact_allocation_failure () =
   World.with_world contact_config (fun world ->
@@ -646,7 +672,7 @@ let test_contact_allocation_failure () =
       (match step world with
       | exception Out_of_memory -> ()
       | _ -> failwith "Expected contact capture allocation failure");
-      expect_failed_contact_world world 3L published;
+      expect_failed_capture_world world 3L published;
       if
         Contact_hit.rows buffer <> previous
         || Contact_hit.step_sequence buffer <> Some 2L
@@ -663,7 +689,7 @@ let test_invalid_contact_view () =
       when message = "Could not resolve a valid contact snapshot." ->
         ()
     | _ -> failwith "Accepted an invalid native contact snapshot");
-    expect_failed_contact_world world sequence published
+    expect_failed_capture_world world sequence published
   in
   List.iter
     (fun view ->
@@ -843,6 +869,126 @@ let test_joint_creation_failures () =
       | _ -> failwith "The world kept running after joint ID collision");
   expect_count 0
 
+let joint_event_scene world x =
+  let a = Body.create world (Body.config ~position:(Vec2.v x 0.) ()) in
+  let b =
+    Body.create world
+      (Body.config ~kind:Dynamic ~position:(Vec2.v (x +. 1.) 0.) ())
+  in
+  ignore
+    (Shape.create b (Shape.config ())
+       (Geometry.circle ~center:Vec2.zero ~radius:0.25));
+  let joint =
+    Distance.create ~body_a:a ~body_b:b (Distance.config ())
+    |> Distance.to_joint
+  in
+  (joint, last_joint_key ())
+
+let test_joint_event_buffer_layout () =
+  let open Bigarray in
+  let buffer = Threshold.create ~capacity:2 in
+  let metadata = Array1.create int64 c_layout 3 in
+  let mock capacity joints = (capacity, joints, metadata) in
+  if not (joint_event_buffer_valid buffer) then
+    failwith "Rejected a valid joint event buffer";
+  let reject tag buffer =
+    if joint_event_buffer_valid buffer then
+      failwith ("Accepted invalid joint event buffer: " ^ tag)
+  in
+  reject "kind" (mock 2 (Array1.create int32 c_layout 2));
+  reject "layout" (mock 2 (Array1.create int64 fortran_layout 2));
+  reject "dimension" (mock 2 (Array2.create int64 c_layout 2 1));
+  reject "length" (mock 2 (Array1.create int64 c_layout 1));
+  reject "overflow" (mock max_int (Threshold.joints buffer));
+  reject "metadata" (2, Threshold.joints buffer, Array1.create int64 c_layout 2)
+
+let test_joint_event_order_and_reuse () =
+  World.with_world sensor_config (fun world ->
+      let unused, _ = joint_event_scene world 0. in
+      let a, key_a = joint_event_scene world 8. in
+      Joint.destroy unused;
+      let b, key_b = joint_event_scene world 16. in
+      (* B takes a lower native slot despite a higher binding token. *)
+      Joint.set_force_threshold a (Some 0.);
+      Joint.set_force_threshold b (Some 0.);
+      use_joint_event_view Record_joint_events;
+      step world;
+      let rows = Threshold.read world in
+      if Array.length rows <> 2 then
+        failwith "Wrong count for native joint order fixture";
+      let token key =
+        if key = key_a then Joint.token a
+        else if key = key_b then Joint.token b
+        else failwith "Unrecognized native joint ID in fixture"
+      in
+      Array.iteri
+        (fun i (row : Threshold.row) ->
+          if row.joint_token <> token (joint_event_key i) then
+            failwith "Joint snapshot did not preserve native order")
+        rows;
+      if rows.(0).joint_token <> Joint.token b then
+        failwith "Fixture did not reuse the lower native slot";
+      step world;
+      let warmed = snapshot_resizes () in
+      for _ = 1 to 20 do
+        step world;
+        if Threshold.count world <> 2 then failwith "Lost a steady joint event"
+      done;
+      if snapshot_resizes () <> warmed then
+        failwith "Steady joint captures reallocated storage");
+  expect_count 0
+
+let test_joint_event_capture_failure () =
+  World.with_world sensor_config (fun world ->
+      let joint, _ = joint_event_scene world 0. in
+      (* Warm both movement banks and only one joint bank. *)
+      step world;
+      if Movement.count world <> 1 || Threshold.count world <> 0 then
+        failwith "Expected only movement on the first warm-up step";
+      Joint.set_force_threshold joint (Some 0.);
+      step world;
+      if Movement.count world <> 1 then
+        failwith "The second movement bank did not warm up";
+      let buffer = Threshold.create ~capacity:1 in
+      if Threshold.copy_into world buffer <> Copied 1 then
+        failwith "Missing joint event before resize fault";
+      let previous = Threshold.rows buffer in
+      let published = snapshot_publications () in
+      fail_snapshot_resize ();
+      (match step world with
+      | exception Out_of_memory -> ()
+      | _ -> failwith "Expected joint event allocation failure");
+      expect_failed_capture_world world 3L published;
+      if
+        Threshold.rows buffer <> previous
+        || Threshold.step_sequence buffer <> Some 2L
+      then failwith "Joint allocation failure changed the earlier copy");
+  expect_count 0;
+  let expect_invalid_view world view sequence =
+    let published = snapshot_publications () in
+    use_joint_event_view view;
+    (match step world with
+    | exception
+        Error { kind = Invalid_native_state; operation = "World.step"; message }
+      when message = "Could not resolve a valid joint event snapshot." ->
+        ()
+    | _ -> failwith "Accepted an invalid joint event view");
+    expect_failed_capture_world world sequence published
+  in
+  World.with_world sensor_config (fun world ->
+      let joint, _ = joint_event_scene world 0. in
+      Joint.set_force_threshold joint (Some 0.);
+      use_joint_event_view Record_joint_events;
+      step world;
+      Joint.destroy joint;
+      let replacement, _ = joint_event_scene world 8. in
+      Joint.set_force_threshold replacement (Some 0.);
+      expect_invalid_view world Replay_joint_event 2L);
+  expect_count 0;
+  World.with_world sensor_config (fun world ->
+      expect_invalid_view world Missing_joint_events 1L);
+  expect_count 0
+
 let () =
   test_gate ();
   test_scope ();
@@ -863,5 +1009,8 @@ let () =
   test_invalid_transform_buffers ();
   test_transform_failures ();
   test_joint_creation_failures ();
+  test_joint_event_buffer_layout ();
+  test_joint_event_order_and_reuse ();
+  test_joint_event_capture_failure ();
   Gc.full_major ();
   print_endline "World gate and cleanup tests passed"

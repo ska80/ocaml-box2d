@@ -131,7 +131,19 @@ let check_version () =
             (Motor.velocity ~linear ~angular:3. ~max_force:10. ~max_torque:8.);
           if Motor.velocity_settings motor <> (linear, 3., 10., 8.) then
             failwith "Wrong installed motor joint";
-          Joint.destroy (Motor.to_joint motor));
+          let joint = Motor.to_joint motor in
+          Joint.set_force_threshold joint (Some 0.);
+          Joint.wake_bodies joint;
+          World.step world ~dt:(1. /. 60.) ~substeps:4;
+          let module Threshold = Event.Joint_threshold in
+          let events = Threshold.create ~capacity:1 in
+          if
+            Joint.force_threshold joint <> Some 0.
+            || Threshold.copy_into world events <> Copied 1
+            || (Threshold.joints events).{0} <> Joint.token joint
+            || Threshold.step_sequence events <> Some 2L
+          then failwith "Wrong installed joint threshold event";
+          Joint.destroy joint);
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

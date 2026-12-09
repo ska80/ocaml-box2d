@@ -57,7 +57,7 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 | Weld joint | `b2DefaultWeldJointDef`, `b2CreateWeldJoint`, `b2WeldJoint_*` settings and reads. | Implemented. [Weld tests](27-m3-weld-wheel-motor.md) cover rigid and damped constraints. |
 | Wheel joint | `b2DefaultWheelJointDef`, `b2CreateWheelJoint`, `b2WheelJoint_*` settings and reads. | Implemented. [Wheel tests](27-m3-weld-wheel-motor.md) cover suspension, travel limits, and motor torque. |
 | Motor joint | `b2DefaultMotorJointDef`, `b2CreateMotorJoint`, `b2MotorJoint_*` settings and reads. | Implemented. [Motor tests](27-m3-weld-wheel-motor.md) cover velocity targets in world axes and frame alignment under spring control. |
-| Joint threshold events | `b2Joint_SetForceThreshold`, `b2Joint_SetTorqueThreshold`, `b2World_GetJointEvents`. | `TEST-06`: threshold events leave the joint live. |
+| Joint threshold events | `b2Joint_SetForceThreshold`, `b2Joint_SetTorqueThreshold`, both threshold getters, and `b2World_GetJointEvents`. | Implemented. [Joint event tests](28-m3-joint-threshold-events.md) cover force and torque reports, native order, buffer capacity, and capture failure. A report leaves the joint live. |
 | Closest and all-hit ray casts | `b2World_CastRayClosest`, `b2World_CastRay`, `b2DefaultQueryFilter`. | `TEST-08`: hits, initial overlap, ordering. |
 | AABB overlaps | `b2World_OverlapAABB`. Copy candidate tokens, not exact intersections. | `TEST-07`, `TEST-08`: capacity and candidates. |
 | Shape casts | `b2MakeProxy`, `b2World_CastShape`. | `TEST-07`, `TEST-08`: capacity, hits, ordering. |

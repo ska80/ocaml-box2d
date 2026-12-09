@@ -114,9 +114,9 @@ module World : sig
       world. *)
 
   val step : t -> dt:float -> substeps:int -> unit
-  (** Advance the world once and capture movement, sensor and contact events.
-      Publish all families together after capture succeeds. Start with
-      [dt = 1. /. 60.] seconds and [substeps = 4].
+  (** Advance the world once and capture movement, sensor, contact, and joint
+      threshold events. Publish all families together after capture succeeds.
+      Start with [dt = 1. /. 60.] seconds and [substeps = 4].
 
       Raise [Invalid_argument] if the world is closed, another native call is
       active, [substeps] is outside 1 through 64, or the positive duration or
@@ -448,6 +448,21 @@ module Joint : sig
 
   val wake_bodies : t -> unit
   (** Wake the attached bodies after a configuration change if needed. *)
+
+  val force_threshold : t -> float option
+  (** The force threshold in newtons, or [None] if disabled. *)
+
+  val torque_threshold : t -> float option
+  (** The torque threshold in newton-meters, or [None] if disabled. *)
+
+  val set_force_threshold : t -> float option -> unit
+  (** Set the force threshold in newtons. [None] disables it. A value must be
+      nonnegative and strictly below the largest finite single-precision value
+      after rounding. This operation does not wake the bodies. *)
+
+  val set_torque_threshold : t -> float option -> unit
+  (** Set the torque threshold in newton-meters. It has the same rules as
+      [set_force_threshold]. *)
 
   module Distance : sig
     (** Constrain the distance between the positions of two local frames. The
@@ -1101,6 +1116,47 @@ module Event : sig
     val normal_y : buffer -> Movement.float_column
 
     val approach_speed : buffer -> Movement.float_column
+
+    val rows : buffer -> row array
+    (** Allocate records for the valid rows without borrowing the buffer. *)
+
+    val read : World.t -> row array
+    (** Allocate a copy of the current rows in native order. *)
+  end
+
+  module Joint_threshold : sig
+    (** Box2D reports awake joints that meet a force or torque threshold. It can
+        report the same joint in consecutive steps. These events do not destroy
+        joints or give the measured force or torque. *)
+
+    type buffer
+
+    type row = { joint_token : int64 }
+    (** The joint token at capture time. It can name a joint that the caller has
+        since destroyed. *)
+
+    val create : capacity:int -> buffer
+    (** Allocate a caller-owned buffer with no rows or metadata. *)
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+
+    val count : World.t -> int
+    (** Count reports from the last completed step, or zero before stepping. *)
+
+    val copy_into : World.t -> buffer -> copy_result
+    (** Copy in native order. [Need_capacity] leaves rows and metadata
+        unchanged. A successful copy records the source world and its last
+        completed step, if any. *)
+
+    val joints : buffer -> Movement.token_column
+    (** Joint tokens. Use only indices below [length]. Do not access this column
+        or the buffer during a copy. *)
 
     val rows : buffer -> row array
     (** Allocate records for the valid rows without borrowing the buffer. *)

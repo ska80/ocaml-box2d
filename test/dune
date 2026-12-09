@@ -22,7 +22,8 @@
   transform_smoke
   joint_smoke
   axis_joint_smoke
-  weld_wheel_motor_smoke)
+  weld_wheel_motor_smoke
+  joint_event_smoke)
  (modules
   version_smoke
   world_smoke
@@ -36,7 +37,8 @@
   transform_smoke
   joint_smoke
   axis_joint_smoke
-  weld_wheel_motor_smoke)
+  weld_wheel_motor_smoke
+  joint_event_smoke)
  (libraries box2d)
  (modes native byte)
  (deps ../src/dllbox2d_stubs%{ext_dll})
@@ -61,6 +63,8 @@
    -Wl,--wrap=b2World_GetSensorEvents
    -cclib
    -Wl,--wrap=b2World_GetContactEvents
+   -cclib
+   -Wl,--wrap=b2World_GetJointEvents
    -cclib
    -Wl,--wrap=box2d_publish_events
    -cclib
@@ -107,4 +111,5 @@
     (run ./joint_smoke.exe)
     (run ./axis_joint_smoke.exe)
     (run ./weld_wheel_motor_smoke.exe)
+    (run ./joint_event_smoke.exe)
     (run ./runtime_smoke.exe)))))

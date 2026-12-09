@@ -14,11 +14,11 @@ events](docs/21-m2-movement.md), [sensor events](docs/22-m2-sensor-events.md), a
 events](docs/23-m2-contact-events.md) into reusable buffers. Read [current body transforms in
 bulk](docs/24-m2-transform-reads.md). Connect bodies with [distance
 joints](docs/25-m3-distance-joints.md), [hinges and sliders](docs/26-m3-axis-joints.md), or [weld,
-wheel, and motor joints](docs/27-m3-weld-wheel-motor.md). There is no opam release yet.
+wheel, and motor joints](docs/27-m3-weld-wheel-motor.md). Copy [joint threshold
+reports](docs/28-m3-joint-threshold-events.md) after a step. There is no opam release yet.
 
 ## Planned features
 
-- Joint threshold events.
 - Spatial queries and debug geometry.
 - Deterministic simulation tests and native C performance comparisons.
 

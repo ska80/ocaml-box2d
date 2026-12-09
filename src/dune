@@ -16,6 +16,7 @@
    body_stubs
    contact_stubs
    event_buffers
+   joint_event_stubs
    joint_stubs
    movement_stubs
    pose_joint_stubs

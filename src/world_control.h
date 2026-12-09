@@ -41,6 +41,8 @@ enum call_result {
     SAME_JOINT_BODY,
     INVALID_JOINT_FRAME,
     WRONG_JOINT_KIND,
+    INVALID_JOINT_SNAPSHOT,
+    INVALID_JOINT_BUFFER,
 };
 
 enum box2d_event_family {
@@ -50,6 +52,7 @@ enum box2d_event_family {
     EVENT_CONTACT_BEGIN,
     EVENT_CONTACT_END,
     EVENT_CONTACT_HIT,
+    EVENT_JOINT_THRESHOLD,
     EVENT_FAMILY_COUNT,
 };
 
@@ -82,10 +85,12 @@ enum call_result box2d_registry_inconsistent(world_control* world);
 enum call_result box2d_stage_movement(world_control* world);
 enum call_result box2d_stage_sensors(world_control* world);
 enum call_result box2d_stage_contacts(world_control* world);
+enum call_result box2d_stage_joint_events(world_control* world);
 void             box2d_clear_retired_shapes(world_control* world);
 
 /* Kept out of the capture translation unit so the native test can wrap it. */
 void*            box2d_snapshot_resize(void* storage, size_t bytes);
 bool             box2d_movement_buffer_valid(value buffer);
 bool             box2d_contact_buffer_valid(value buffer, bool hit);
+bool             box2d_joint_event_buffer_valid(value buffer);
 enum call_result box2d_transform_buffer_status(value tokens, value buffer);

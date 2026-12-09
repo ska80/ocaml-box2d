@@ -166,6 +166,8 @@ module World = struct
     | Same_joint_body
     | Invalid_joint_frame
     | Wrong_joint_kind
+    | Invalid_joint_snapshot
+    | Invalid_joint_buffer
     | Value of 'a
   [@@warning "-37"]
 
@@ -273,6 +275,11 @@ module World = struct
     | Invalid_joint_frame ->
         invalid operation "the local joint frame is invalid"
     | Wrong_joint_kind -> invalid operation "the joint has a different kind"
+    | Invalid_joint_snapshot ->
+        error operation Invalid_native_state
+          "Could not resolve a valid joint event snapshot."
+    | Invalid_joint_buffer ->
+        invalid operation "invalid joint event buffer columns or capacity"
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -963,6 +970,14 @@ module Joint = struct
     World.native -> int -> int64 -> unit World.call_result
     = "ocaml_box2d_joint_wake_bodies"
 
+  external threshold_native :
+    World.native -> int -> int64 -> bool -> float World.call_result
+    = "ocaml_box2d_joint_threshold"
+
+  external set_threshold_native :
+    World.native -> int -> int64 -> bool -> float -> unit World.call_result
+    = "ocaml_box2d_joint_set_threshold"
+
   let call f joint = f joint.world.native (domain_id ()) joint.token
 
   let create_with operation native ~(body_a : Body.t) ~(body_b : Body.t) config
@@ -1031,6 +1046,33 @@ module Joint = struct
 
   let wake_bodies joint =
     World.check_result "Joint.wake_bodies" (call wake_bodies_native joint)
+
+  let threshold operation torque joint =
+    let value =
+      World.result_value operation (call threshold_native joint torque)
+    in
+    if value = max_single then None else Some value
+
+  let force_threshold = threshold "Joint.force_threshold" false
+
+  let torque_threshold = threshold "Joint.torque_threshold" true
+
+  let set_threshold operation torque joint limit =
+    let value =
+      match limit with
+      | None -> max_single
+      | Some value ->
+          let rounded = nonnegative_single operation "threshold" value in
+          if rounded = max_single then
+            invalid operation
+              "threshold rounds to the disabled value; use None to disable it";
+          rounded
+    in
+    World.check_result operation (call set_threshold_native joint torque value)
+
+  let set_force_threshold = set_threshold "Joint.set_force_threshold" false
+
+  let set_torque_threshold = set_threshold "Joint.set_torque_threshold" true
 
   module Distance = struct
     type t = joint
@@ -2031,6 +2073,55 @@ module Event = struct
             normal_y = buffer.normal_y.{i};
             approach_speed = buffer.approach_speed.{i};
           })
+
+    let read = read_rows create count copy_into rows
+  end
+
+  module Joint_threshold = struct
+    (* Field order matches joint_event_stubs.c. *)
+    type buffer = {
+      capacity : int;
+      joints : Movement.token_column;
+      metadata : Movement.token_column;
+    }
+
+    type row = { joint_token : int64 }
+
+    external count_native : World.native -> int -> int World.call_result
+      = "ocaml_box2d_joint_event_count"
+
+    external copy_native :
+      World.native -> int -> int64 -> buffer -> copy_result World.call_result
+      = "ocaml_box2d_joint_event_copy"
+
+    let create ~capacity =
+      check_capacity "Event.Joint_threshold.create" 8 capacity;
+      {
+        capacity;
+        joints = Array1.create int64 c_layout capacity;
+        metadata = create_metadata ();
+      }
+
+    let capacity buffer = buffer.capacity
+
+    let length buffer = Int64.to_int buffer.metadata.{0}
+
+    let world_token buffer = optional_metadata buffer.metadata 1
+
+    let step_sequence buffer = optional_metadata buffer.metadata 2
+
+    let joints buffer = buffer.joints
+
+    let count (world : World.t) =
+      World.result_value "Event.Joint_threshold.count"
+        (count_native world.native (domain_id ()))
+
+    let copy_into (world : World.t) buffer =
+      World.result_value "Event.Joint_threshold.copy_into"
+        (copy_native world.native (domain_id ()) world.token buffer)
+
+    let rows buffer =
+      Array.init (length buffer) (fun i -> { joint_token = buffer.joints.{i} })
 
     let read = read_rows create count copy_into rows
   end

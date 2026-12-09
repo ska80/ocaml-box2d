@@ -155,8 +155,15 @@ same position and angle. Unlike a weld, zero spring frequency disables that spri
 limit disables its constraint in the solver. Force and torque limits, spring frequencies, and
 damping ratios must be finite and nonnegative. Omitted settings retain the native defaults.
 
-SIM-15. Joint threshold events report a threshold crossing condition as defined by Box2D. They do
-not automatically destroy a joint. The application decides when to destroy it.
+SIM-15. Copy Box2D's reports of awake joints that meet a force or torque threshold during a step.
+The same joint can appear in consecutive steps. A threshold event does not destroy a joint. The
+application decides when to destroy it.
+
+Each threshold is disabled by default. The OCaml API uses `None` for Box2D's disabled value
+`FLT_MAX`. An enabled threshold must be finite, nonnegative, and below `FLT_MAX` after conversion to
+single precision. The binding rejects values that would round to the disabled value. A zero
+threshold can report an awake joint even without load. Setting a threshold does not wake the
+attached bodies.
 
 ## Batch operations
 
