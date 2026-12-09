@@ -124,12 +124,30 @@ module Body : sig
 
   type kind = Static | Kinematic | Dynamic
 
+  type motion_locks = { linear_x : bool; linear_y : bool; angular_z : bool }
+  (** Prevent translation along x or y, or rotation around z. *)
+
   type config
 
-  val config : ?kind:kind -> ?position:Vec2.t -> ?angle:float -> unit -> config
+  val config :
+    ?kind:kind ->
+    ?position:Vec2.t ->
+    ?angle:float ->
+    ?linear_damping:float ->
+    ?angular_damping:float ->
+    ?gravity_scale:float ->
+    ?motion_locks:motion_locks ->
+    ?sleep:bool ->
+    ?awake:bool ->
+    ?enabled:bool ->
+    ?bullet:bool ->
+    unit ->
+    config
   (** Start with a static body at the origin and angle zero by default. Position
       is in world coordinates. Angle is in radians and wraps as in
-      [Transform.v]. *)
+      [Transform.v]. Keep Box2D defaults for other omitted options. Damping must
+      be finite and nonnegative. Gravity scale must be finite. Nonzero scalars
+      must stay nonzero in single precision. *)
 
   val create : World.t -> config -> t
   (** Open a body with no shapes. A dynamic body does not respond to gravity
@@ -148,6 +166,10 @@ module Body : sig
       expired token. *)
 
   val kind : t -> kind
+
+  val set_kind : t -> kind -> unit
+  (** Change body kind and recalculate mass. Box2D can remove existing contacts.
+      The body and its shapes keep their identities. *)
 
   val position : t -> Vec2.t
 
@@ -173,6 +195,59 @@ module Body : sig
   (** Apply a force or impulse at a world point. Box2D ignores it on static,
       kinematic, or disabled bodies. If the dynamic body sleeps and [wake] is
       false, Box2D also ignores it. *)
+
+  val apply_torque : t -> torque:float -> wake:bool -> unit
+  (** Apply torque around z until the next step clears it. The value is in
+      newton meters. Uses the same awake and body-kind rules as [apply_force].
+  *)
+
+  val apply_angular_impulse : t -> impulse:float -> wake:bool -> unit
+  (** Apply an impulse around z, in kilogram square meters per second. The same
+      awake and body-kind rules as [apply_linear_impulse] apply. *)
+
+  val linear_damping : t -> float
+
+  val set_linear_damping : t -> float -> unit
+
+  val angular_damping : t -> float
+
+  val set_angular_damping : t -> float -> unit
+  (** Damping setters take finite, nonnegative values in inverse seconds. *)
+
+  val gravity_scale : t -> float
+
+  val set_gravity_scale : t -> float -> unit
+  (** Scale gravity for this body. A negative scale reverses its direction. *)
+
+  val motion_locks : t -> motion_locks
+
+  val set_motion_locks : t -> motion_locks -> unit
+  (** Update motion locks and recalculate mass properties. A rotation lock sets
+      inertia to zero. *)
+
+  val is_awake : t -> bool
+
+  val set_awake : t -> bool -> unit
+  (** Affects the connected group of bodies. This has no effect on static or
+      disabled bodies. *)
+
+  val sleep_enabled : t -> bool
+
+  val set_sleep_enabled : t -> bool -> unit
+  (** Disabling sleep wakes a sleeping body. *)
+
+  val is_enabled : t -> bool
+
+  val set_enabled : t -> bool -> unit
+  (** Add or remove this body from the simulation without destroying it or its
+      shapes. *)
+
+  val is_bullet : t -> bool
+
+  val set_bullet : t -> bool -> unit
+  (** Set the Box2D flag for fast dynamic bodies. This extends continuous
+      collision detection to dynamic and kinematic bodies that are not also
+      bullets. *)
 
   val mass : t -> float
 

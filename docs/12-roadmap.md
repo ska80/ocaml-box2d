@@ -23,9 +23,10 @@ See the [M0 evidence](15-m0-evidence.md) and [coverage matrix](14-api-coverage.m
 Exit gate: lifecycle, math, runtime and scalar simulation tests pass. Run a headless falling-body
 example. No stale handle reaches a native mutation. Event capture requirements take effect in M2.
 
-The evidence records cover [worlds and values](16-m1-worlds.md), [bodies and
-circles](17-m1-bodies-circles.md), [geometry](18-m1-geometry.md), and [shape
-properties](19-m1-shape-properties.md).
+The exit checks passed on the reference host. The evidence records cover [worlds and
+values](16-m1-worlds.md), [bodies and circles](17-m1-bodies-circles.md),
+[geometry](18-m1-geometry.md), [shape properties](19-m1-shape-properties.md), and [body controls and
+qualification](20-m1-body-controls.md).
 
 ## M2: Events and bulk transfer
 

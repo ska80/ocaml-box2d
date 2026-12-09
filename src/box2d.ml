@@ -288,10 +288,38 @@ module Body = struct
 
   type kind = Static | Kinematic | Dynamic
 
-  (* Field order is part of the private C interface. *)
-  type config = { kind : kind; position : float * float; angle : float }
+  type motion_locks = { linear_x : bool; linear_y : bool; angular_z : bool }
 
-  type scalar_query = Angular_velocity | Mass | Inertia
+  (* Field and constructor order match body_stubs.c. *)
+  type config = {
+    kind : kind;
+    position : float * float;
+    angle : float;
+    linear_damping : float option;
+    angular_damping : float option;
+    gravity_scale : float option;
+    motion_locks : motion_locks option;
+    sleep : bool option;
+    awake : bool option;
+    enabled : bool option;
+    bullet : bool option;
+  }
+
+  type scalar_query =
+    | Angular_velocity
+    | Mass
+    | Inertia
+    | Linear_damping
+    | Angular_damping
+    | Gravity_scale
+
+  type scalar_setting =
+    | Set_angular_velocity
+    | Set_linear_damping
+    | Set_angular_damping
+    | Set_gravity_scale
+
+  type flag = Awake | Sleep_enabled | Enabled | Bullet
 
   external create_native :
     World.native -> int -> int64 -> config -> unit World.call_result
@@ -306,6 +334,10 @@ module Body = struct
 
   external kind_native : World.native -> int -> int64 -> kind World.call_result
     = "ocaml_box2d_body_kind"
+
+  external set_kind_native :
+    World.native -> int -> int64 -> kind -> unit World.call_result
+    = "ocaml_box2d_body_set_kind"
 
   external vector_native :
     World.native -> int -> int64 -> bool -> (float * float) World.call_result
@@ -330,9 +362,29 @@ module Body = struct
     World.native -> int -> int64 -> float * float -> unit World.call_result
     = "ocaml_box2d_body_set_linear_velocity"
 
-  external set_angular_velocity_native :
-    World.native -> int -> int64 -> float -> unit World.call_result
-    = "ocaml_box2d_body_set_angular_velocity"
+  external set_scalar_native :
+    World.native ->
+    int ->
+    int64 ->
+    scalar_setting ->
+    float ->
+    unit World.call_result = "ocaml_box2d_body_set_scalar"
+
+  external flag_native :
+    World.native -> int -> int64 -> flag -> bool World.call_result
+    = "ocaml_box2d_body_flag"
+
+  external set_flag_native :
+    World.native -> int -> int64 -> flag -> bool -> unit World.call_result
+    = "ocaml_box2d_body_set_flag"
+
+  external motion_locks_native :
+    World.native -> int -> int64 -> motion_locks World.call_result
+    = "ocaml_box2d_body_motion_locks"
+
+  external set_motion_locks_native :
+    World.native -> int -> int64 -> motion_locks -> unit World.call_result
+    = "ocaml_box2d_body_set_motion_locks"
 
   external apply_native :
     World.native ->
@@ -342,15 +394,48 @@ module Body = struct
     float * float * float * float * bool ->
     unit World.call_result = "ocaml_box2d_body_apply"
 
+  external apply_angular_native :
+    World.native ->
+    int ->
+    int64 ->
+    bool ->
+    float * bool ->
+    unit World.call_result = "ocaml_box2d_body_apply_angular"
+
   external update_mass_native :
     World.native -> int -> int64 -> unit World.call_result
     = "ocaml_box2d_body_update_mass"
 
-  let config ?(kind = Static) ?(position = Vec2.zero) ?(angle = 0.) () =
+  let signed_single operation name x =
+    check_single operation name x;
+    let rounded = single x in
+    if x <> 0. && rounded = 0. then
+      invalid operation (name ^ " must not round to zero when nonzero");
+    rounded
+
+  let config ?(kind = Static) ?(position = Vec2.zero) ?(angle = 0.)
+      ?linear_damping ?angular_damping ?gravity_scale ?motion_locks ?sleep
+      ?awake ?enabled ?bullet () =
+    let operation = "Body.config" in
     {
       kind;
       position = vec_pair position;
-      angle = Transform.normalize_angle "Body.config" angle;
+      angle = Transform.normalize_angle operation angle;
+      linear_damping =
+        Option.map
+          (nonnegative_single operation "linear damping")
+          linear_damping;
+      angular_damping =
+        Option.map
+          (nonnegative_single operation "angular damping")
+          angular_damping;
+      gravity_scale =
+        Option.map (signed_single operation "gravity scale") gravity_scale;
+      motion_locks;
+      sleep;
+      awake;
+      enabled;
+      bullet;
     }
 
   let call f body = f body.world.native (domain_id ()) body.token
@@ -380,6 +465,9 @@ module Body = struct
 
   let kind body = World.result_value "Body.kind" (call kind_native body)
 
+  let set_kind body kind =
+    World.check_result "Body.set_kind" (call set_kind_native body kind)
+
   let vector operation velocity body =
     let x, y =
       World.result_value operation (call vector_native body velocity)
@@ -406,6 +494,43 @@ module Body = struct
 
   let rotational_inertia body = scalar "Body.rotational_inertia" Inertia body
 
+  let linear_damping body = scalar "Body.linear_damping" Linear_damping body
+
+  let angular_damping body = scalar "Body.angular_damping" Angular_damping body
+
+  let gravity_scale body = scalar "Body.gravity_scale" Gravity_scale body
+
+  let flag operation field body =
+    World.result_value operation (call flag_native body field)
+
+  let set_flag operation field body enabled =
+    World.check_result operation (call set_flag_native body field enabled)
+
+  let is_awake body = flag "Body.is_awake" Awake body
+
+  let set_awake body awake = set_flag "Body.set_awake" Awake body awake
+
+  let sleep_enabled body = flag "Body.sleep_enabled" Sleep_enabled body
+
+  let set_sleep_enabled body enabled =
+    set_flag "Body.set_sleep_enabled" Sleep_enabled body enabled
+
+  let is_enabled body = flag "Body.is_enabled" Enabled body
+
+  let set_enabled body enabled =
+    set_flag "Body.set_enabled" Enabled body enabled
+
+  let is_bullet body = flag "Body.is_bullet" Bullet body
+
+  let set_bullet body bullet = set_flag "Body.set_bullet" Bullet body bullet
+
+  let motion_locks body =
+    World.result_value "Body.motion_locks" (call motion_locks_native body)
+
+  let set_motion_locks body locks =
+    World.check_result "Body.set_motion_locks"
+      (call set_motion_locks_native body locks)
+
   let set_transform body transform =
     let x, y = vec_pair (Transform.position transform) in
     World.check_result "Body.set_transform"
@@ -415,11 +540,25 @@ module Body = struct
     World.check_result "Body.set_linear_velocity"
       (call set_linear_velocity_native body (vec_pair velocity))
 
+  let set_scalar operation name validate field body x =
+    let x = validate operation name x in
+    World.check_result operation (call set_scalar_native body field x)
+
   let set_angular_velocity body velocity =
-    let operation = "Body.set_angular_velocity" in
-    check_single operation "angular velocity" velocity;
-    World.check_result operation
-      (call set_angular_velocity_native body velocity)
+    set_scalar "Body.set_angular_velocity" "angular velocity" signed_single
+      Set_angular_velocity body velocity
+
+  let set_linear_damping body damping =
+    set_scalar "Body.set_linear_damping" "linear damping" nonnegative_single
+      Set_linear_damping body damping
+
+  let set_angular_damping body damping =
+    set_scalar "Body.set_angular_damping" "angular damping" nonnegative_single
+      Set_angular_damping body damping
+
+  let set_gravity_scale body scale =
+    set_scalar "Body.set_gravity_scale" "gravity scale" signed_single
+      Set_gravity_scale body scale
 
   let apply operation body ~vector ~point ~wake ~impulse =
     let x, y = vec_pair vector in
@@ -433,6 +572,19 @@ module Body = struct
   let apply_linear_impulse body ~impulse ~point ~wake =
     apply "Body.apply_linear_impulse" body ~vector:impulse ~point ~wake
       ~impulse:true
+
+  let apply_angular operation name body ~value ~wake ~impulse =
+    let value = signed_single operation name value in
+    World.check_result operation
+      (call apply_angular_native body impulse (value, wake))
+
+  let apply_torque body ~torque ~wake =
+    apply_angular "Body.apply_torque" "torque" body ~value:torque ~wake
+      ~impulse:false
+
+  let apply_angular_impulse body ~impulse ~wake =
+    apply_angular "Body.apply_angular_impulse" "angular impulse" body
+      ~value:impulse ~wake ~impulse:true
 
   let update_mass_from_shapes body =
     World.check_result "Body.update_mass_from_shapes"

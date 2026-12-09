@@ -44,6 +44,11 @@ let test_gate () =
           expect_busy "World.destroy" (fun () -> World.destroy world);
           expect_busy "Body.destroy" (fun () -> Body.destroy body);
           expect_busy "Body.position" (fun () -> Body.position body);
+          expect_busy "Body.set_enabled" (fun () -> Body.set_enabled body false);
+          expect_busy "Body.set_gravity_scale" (fun () ->
+              Body.set_gravity_scale body 0.);
+          expect_busy "Body.apply_torque" (fun () ->
+              Body.apply_torque body ~torque:1. ~wake:true);
           expect_busy "Shape.destroy" (fun () -> Shape.destroy shape);
           expect_busy "Shape.density" (fun () -> Shape.density shape);
           expect_busy "Shape.set_density" (fun () -> Shape.set_density shape 2.);

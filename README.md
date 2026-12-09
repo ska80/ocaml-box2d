@@ -8,13 +8,11 @@ The library is independent of SDL and Lamplane. It supports games, tools and hea
 ## Status
 
 You can create worlds and bodies with circles, capsules, boxes, convex polygons, and segments.  Set
-each shape's material, density, and collision filter at creation or later. M1 is still in
-progress. See the [shape property tests](docs/19-m1-shape-properties.md). There is no opam release
-yet.
+each shape's material, density, and collision filter at creation or later. The [M1 simulation
+checks](docs/20-m1-body-controls.md) pass on the reference host. There is no opam release yet.
 
 ## Planned features
 
-- More body controls.
 - Contact, sensor and movement events with reusable buffers.
 - Spatial queries, joints and debug geometry.
 - Deterministic simulation tests and native C performance comparisons.

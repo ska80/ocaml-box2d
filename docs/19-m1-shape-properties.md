@@ -37,5 +37,5 @@ the [native build record](15-m0-evidence.md) for build options.
 
 ## Remaining work
 
-The remaining body controls and continuous collision qualification are still in M1. Event capture
-and query filters remain later work. No performance benchmark ran for this slice.
+The [body-control slice](20-m1-body-controls.md) adds the remaining M1 body controls and continuous
+collision checks. Event capture and query filters remain later work.

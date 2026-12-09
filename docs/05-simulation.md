@@ -63,11 +63,17 @@ end
 SIM-06. Support body type, transform, velocity, force, impulse, torque, damping, gravity scale,
 motion locks, bullet mode, awake state and enabled state. Document native behavior for each body
 type. Box2D ignores velocity setters for static bodies. Kinematic bodies move at their set
-velocity. A dynamic body needs positive mass to respond to gravity.
+velocity. A dynamic body needs positive mass to respond to gravity. Damping is finite and
+nonnegative. Gravity scale is finite and can be negative. Preserve nonzero scalar controls after
+conversion to single precision.
 
-SIM-07. Make wake behavior explicit for forces and impulses. Distinguish local points from world
-points. Preserve native behavior for unsupported operations only if the interface documents the
-behavior.
+Changing body kind can remove contacts and recomputes mass without invalidating body or shape
+handles. Disabling a body removes it from simulation without destroying it. Motion locks can
+recompute mass properties. The bullet flag only affects continuous collision for dynamic bodies.
+
+SIM-07. Make wake behavior explicit for forces, torque, and impulses. Distinguish local points from
+world points. Torque and angular impulse act around the z-axis. Preserve native behavior for
+unsupported operations only if the interface documents the behavior.
 
 SIM-08. A manual transform change is not a native movement event. Applications must synchronize that
 change separately. The binding must not synthesize undocumented native events.

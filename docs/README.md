@@ -1,7 +1,7 @@
 # Specification index
 
-Version: 0.1 draft. Date: 2026-12-08. Status: M0 complete. M1 worlds, bodies, geometry, and shape
-properties implemented.
+Version: 0.1 draft. Date: 2026-12-08. Status: M0 complete. M1 exit checks pass on the reference
+host.
 
 This specification defines the first release of OCaml Box2D. It defines the binding contract, not a
 new physics engine.
@@ -30,6 +30,7 @@ new physics engine.
 | [17-m1-bodies-circles.md](17-m1-bodies-circles.md) | M1 body and circle validation and test results |
 | [18-m1-geometry.md](18-m1-geometry.md) | M1 geometry validation and test results |
 | [19-m1-shape-properties.md](19-m1-shape-properties.md) | M1 material, filter, and density tests |
+| [20-m1-body-controls.md](20-m1-body-controls.md) | M1 body controls, exit checks, and free-motion smoke benchmark |
 
 ## Reading rules
 

@@ -3,7 +3,11 @@ let check_version () =
   | { major = 3; minor = 2; revision = 0 } ->
       let open Box2d in
       World.with_world (World.config ()) (fun world ->
-          let body = Body.create world (Body.config ~kind:Dynamic ()) in
+          let body =
+            Body.create world
+              (Body.config ~kind:Dynamic ~linear_damping:0.25 ())
+          in
+          Body.set_gravity_scale body 0.75;
           let filter = Filter.v ~category_bits:Int64.min_int () in
           let shape =
             Shape.create body (Shape.config ~filter ())
@@ -16,7 +20,9 @@ let check_version () =
           if
             Shape.density shape <> 2.
             || Filter.category_bits (Shape.filter shape) <> Int64.min_int
-          then failwith "Wrong shape properties");
+            || Body.linear_damping body <> 0.25
+            || Body.gravity_scale body <> 0.75
+          then failwith "Wrong body or shape properties");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 
