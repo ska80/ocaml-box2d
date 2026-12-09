@@ -24,3 +24,31 @@ specifications that apply to each change. Treat requirement IDs as acceptance cr
   for `.ml` and `.mli` files and `clang-format -i` for C source and header files, with the
   repository's `.ocamlformat` and `.clang-format` configurations. Use the appropriate formatter for
   other source languages. Do not format generated files or vendored sources.
+
+## Issue Tracking
+
+Use Beads (`bd`) for durable task tracking. Use the `beads` skill for Beads workflow guidance, then
+use the `bd` CLI for issue operations.
+
+Run `bd prime` for workflow context, or install hooks (`bd hooks install`) for auto-injection.
+
+### Quick Reference
+
+```bash
+bd ready                # Find available work
+bd show <id>            # View issue details
+bd update <id> --claim  # Claim work
+bd close <id>           # Complete work
+bd prime                # Refresh Beads context
+```
+
+### Rules
+
+- Use `bd` for all task tracking; do not create markdown TODO lists.
+- Run `bd prime` when Beads context is missing or stale.
+- Keep persistent project memory in Beads via `bd remember`; do not create ad hoc memory files.
+
+**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git
+remote; `.beads/issues.jsonl` is a passive export. See
+https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and
+anti-patterns.
