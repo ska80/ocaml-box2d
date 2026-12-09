@@ -1,4 +1,4 @@
-#include "resource_control.h"
+#include "joint_control.h"
 
 #include <caml/alloc.h>
 #include <caml/memory.h>
@@ -10,8 +10,6 @@ enum common_field { FRAME_A, FRAME_B, COLLIDE_CONNECTED };
 enum distance_field { COMMON, REST_LENGTH, SPRING, LIMITS, MOTOR };
 /* Joint.Distance.feature and feature_query, respectively. */
 enum distance_feature { DISTANCE_SPRING, DISTANCE_LIMITS, DISTANCE_MOTOR };
-
-typedef struct joint_entry joint_entry;
 
 struct joint_link {
     joint_entry* joint;
@@ -60,7 +58,9 @@ static b2Transform read_frame(value data) {
     };
 }
 
-static bool apply_common(b2JointDef* def, value config) {
+bool box2d_fill_joint_def(b2JointDef* def, joint_endpoints ends, value config) {
+    def->bodyIdA = b2LoadBodyId(ends.a->identity.native_id);
+    def->bodyIdB = b2LoadBodyId(ends.b->identity.native_id);
     value a = Field(config, FRAME_A), b = Field(config, FRAME_B);
     value collide = Field(config, COLLIDE_CONNECTED);
     if (Is_block(a)) def->localFrameA = read_frame(Field(a, 0));
@@ -70,8 +70,8 @@ static bool apply_common(b2JointDef* def, value config) {
 }
 
 /* Both body tokens must resolve before making any native validity calls. */
-static enum call_result prepare_joint(world_control* world, intnat owner, value bodies,
-                                      body_entry** a, body_entry** b) {
+enum call_result box2d_prepare_joint(world_control* world, intnat owner, value bodies,
+                                     joint_endpoints* ends) {
     enum call_result status = box2d_world_status(world, owner);
     if (status != WORLD_OK) return status;
     uint64_t token_a = (uint64_t)Int64_val(Field(bodies, 0));
@@ -87,8 +87,7 @@ static enum call_result prepare_joint(world_control* world, intnat owner, value 
     if (!b2Body_IsValid(b2LoadBodyId(key_a->native_id)) ||
         !b2Body_IsValid(b2LoadBodyId(key_b->native_id)))
         return box2d_registry_inconsistent(world);
-    *a = (body_entry*)key_a;
-    *b = (body_entry*)key_b;
+    *ends = (joint_endpoints){(body_entry*)key_a, (body_entry*)key_b};
     return WORLD_OK;
 }
 
@@ -99,7 +98,17 @@ static bool matches_joint(const world_control* world, const joint_entry* joint, 
            b2StoreBodyId(b2Joint_GetBodyB(id)) == joint->b->identity.native_id;
 }
 
-static enum call_result register_joint(world_control* world, joint_entry* joint, b2JointId id) {
+joint_entry* box2d_reserve_joint(world_control* world, joint_endpoints ends, b2JointType type,
+                                 uint64_t token) {
+    if (!box2d_registry_reserve(&world->joints)) return NULL;
+    joint_entry* joint = malloc(sizeof(*joint));
+    if (joint != NULL)
+        *joint =
+            (joint_entry){.identity = {.token = token}, .type = type, .a = ends.a, .b = ends.b};
+    return joint;
+}
+
+enum call_result box2d_register_joint(world_control* world, joint_entry* joint, b2JointId id) {
     if (B2_IS_NULL(id)) {
         free(joint);
         return RESOURCE_CREATION_FAILED;
@@ -118,14 +127,11 @@ static enum call_result register_joint(world_control* world, joint_entry* joint,
 
 static enum call_result open_distance(world_control* world, intnat owner, uint64_t token,
                                       value bodies, value config) {
-    body_entry*      a      = NULL;
-    body_entry*      b      = NULL;
-    enum call_result status = prepare_joint(world, owner, bodies, &a, &b);
+    joint_endpoints  ends   = {0};
+    enum call_result status = box2d_prepare_joint(world, owner, bodies, &ends);
     if (status != WORLD_OK) return status;
     b2DistanceJointDef def = b2DefaultDistanceJointDef();
-    def.base.bodyIdA       = b2LoadBodyId(a->identity.native_id);
-    def.base.bodyIdB       = b2LoadBodyId(b->identity.native_id);
-    if (!apply_common(&def.base, Field(config, COMMON))) return INVALID_JOINT_FRAME;
+    if (!box2d_fill_joint_def(&def.base, ends, Field(config, COMMON))) return INVALID_JOINT_FRAME;
     value length = Field(config, REST_LENGTH);
     if (Is_block(length)) def.length = (float)Double_val(Field(length, 0));
     value spring = Field(config, SPRING), limits = Field(config, LIMITS),
@@ -150,11 +156,9 @@ static enum call_result open_distance(world_control* world, intnat owner, uint64
         def.motorSpeed    = (float)Double_val(Field(m, 0));
         def.maxMotorForce = (float)Double_val(Field(m, 1));
     }
-    if (!box2d_registry_reserve(&world->joints)) return REGISTRY_ALLOCATION_FAILED;
-    joint_entry* joint = malloc(sizeof(*joint));
+    joint_entry* joint = box2d_reserve_joint(world, ends, b2_distanceJoint, token);
     if (joint == NULL) return REGISTRY_ALLOCATION_FAILED;
-    *joint = (joint_entry){.identity = {.token = token}, .type = b2_distanceJoint, .a = a, .b = b};
-    return register_joint(world, joint, b2CreateDistanceJoint(world->id, &def));
+    return box2d_register_joint(world, joint, b2CreateDistanceJoint(world->id, &def));
 }
 
 CAMLprim value ocaml_box2d_distance_create(value handle, value owner, value token, value bodies,
@@ -211,16 +215,30 @@ CAMLprim value ocaml_box2d_joint_destroy(value handle, value owner, value token)
     CAMLreturn(Val_int(status == JOINT_CLOSED ? WORLD_OK : status));
 }
 
-CAMLprim value ocaml_box2d_joint_is_distance(value handle, value owner, value token) {
-    CAMLparam3(handle, owner, token);
+CAMLprim value ocaml_box2d_joint_is_kind(value handle, value owner, value token, value kind) {
+    CAMLparam4(handle, owner, token, kind);
+    b2JointType expected;
+    switch (Long_val(kind)) {
+    case JOINT_DISTANCE:
+        expected = b2_distanceJoint;
+        break;
+    case JOINT_REVOLUTE:
+        expected = b2_revoluteJoint;
+        break;
+    case JOINT_PRISMATIC:
+        expected = b2_prismaticJoint;
+        break;
+    default:
+        CAMLreturn(Val_int(WRONG_JOINT_KIND));
+    }
     if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
     b2JointId        id;
     joint_entry*     joint;
-    enum call_result status   = resolve_joint(handle, owner, token, &id, &joint);
-    bool             distance = status == WORLD_OK && joint->type == b2_distanceJoint;
+    enum call_result status  = resolve_joint(handle, owner, token, &id, &joint);
+    bool             matches = status == WORLD_OK && joint->type == expected;
     box2d_gate_leave();
     if (status != WORLD_OK) CAMLreturn(Val_int(status));
-    CAMLreturn(caml_alloc_1(0, Val_bool(distance)));
+    CAMLreturn(caml_alloc_1(0, Val_bool(matches)));
 }
 
 CAMLprim value ocaml_box2d_joint_bodies(value handle, value owner, value token) {
@@ -315,11 +333,16 @@ CAMLprim value ocaml_box2d_joint_wake_bodies(value handle, value owner, value to
     CAMLreturn(Val_int(status));
 }
 
-static enum call_result resolve_distance(value handle, value owner, value token, b2JointId* id) {
+enum call_result box2d_resolve_typed_joint(value handle, value owner, value token,
+                                           b2JointType expected, b2JointId* id) {
     joint_entry*     joint;
     enum call_result status = resolve_joint(handle, owner, token, id, &joint);
-    if (status == WORLD_OK && joint->type != b2_distanceJoint) return WRONG_JOINT_KIND;
+    if (status == WORLD_OK && joint->type != expected) return WRONG_JOINT_KIND;
     return status;
+}
+
+static enum call_result resolve_distance(value handle, value owner, value token, b2JointId* id) {
+    return box2d_resolve_typed_joint(handle, owner, token, b2_distanceJoint, id);
 }
 
 CAMLprim value ocaml_box2d_distance_length(value handle, value owner, value token, value current) {

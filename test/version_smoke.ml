@@ -85,7 +85,28 @@ let check_version () =
             (not (Body.equal a ground && Body.equal b body))
             || Distance.rest_length distance <> 1.5
           then failwith "Wrong installed distance joint";
-          Joint.destroy joint);
+          Joint.destroy joint;
+          let module Hinge = Joint.Revolute in
+          let hinge =
+            Hinge.create ~body_a:ground ~body_b:body
+              (Hinge.config
+                 ~limits:(Hinge.limits ~lower_angle:(-0.5) ~upper_angle:0.5)
+                 ())
+          in
+          if Hinge.angle_limits hinge <> Some (-0.5, 0.5) then
+            failwith "Wrong installed revolute limits";
+          Joint.destroy (Hinge.to_joint hinge);
+          let module Slider = Joint.Prismatic in
+          let slider =
+            Slider.create ~body_a:ground ~body_b:body
+              (Slider.config ~motor:(Slider.motor ~speed:1.5 ~max_force:8.) ())
+          in
+          if
+            Slider.motor_settings slider <> Some (1.5, 8.)
+            || Slider.current_translation slider <> Vec2.x (Body.position body)
+            || Hinge.of_joint (Slider.to_joint slider) <> None
+          then failwith "Wrong installed prismatic joint";
+          Joint.destroy (Slider.to_joint slider));
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

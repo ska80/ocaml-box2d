@@ -12,6 +12,7 @@
  (foreign_stubs
   (language c)
   (names
+   axis_joint_stubs
    body_stubs
    contact_stubs
    event_buffers

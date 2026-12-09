@@ -272,7 +272,7 @@ module World = struct
     | Same_joint_body -> invalid operation "the joint needs two distinct bodies"
     | Invalid_joint_frame ->
         invalid operation "the local joint frame is invalid"
-    | Wrong_joint_kind -> invalid operation "the joint is not a distance joint"
+    | Wrong_joint_kind -> invalid operation "the joint has a different kind"
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -894,6 +894,9 @@ module Joint = struct
 
   type joint = t
 
+  (* Constructor order matches joint_control.h. *)
+  type joint_kind = Distance_kind | Revolute_kind | Prismatic_kind
+
   type frame = float * float * float
 
   (* Field order matches joint_stubs.c. *)
@@ -907,6 +910,13 @@ module Joint = struct
     let p = Transform.position transform in
     (Vec2.x p, Vec2.y p, Transform.angle transform)
 
+  let common_config frame_a frame_b collide_connected =
+    {
+      frame_a = Option.map frame_data frame_a;
+      frame_b = Option.map frame_data frame_b;
+      collide_connected;
+    }
+
   external find_native : World.native -> int -> int64 -> unit World.call_result
     = "ocaml_box2d_joint_find"
 
@@ -914,9 +924,9 @@ module Joint = struct
     World.native -> int -> int64 -> unit World.call_result
     = "ocaml_box2d_joint_destroy"
 
-  external is_distance_native :
-    World.native -> int -> int64 -> bool World.call_result
-    = "ocaml_box2d_joint_is_distance"
+  external is_kind_native :
+    World.native -> int -> int64 -> joint_kind -> bool World.call_result
+    = "ocaml_box2d_joint_is_kind"
 
   external bodies_native :
     World.native -> int -> int64 -> (int64 * int64) World.call_result
@@ -943,6 +953,23 @@ module Joint = struct
     = "ocaml_box2d_joint_wake_bodies"
 
   let call f joint = f joint.world.native (domain_id ()) joint.token
+
+  let create_with operation native ~(body_a : Body.t) ~(body_b : Body.t) config
+      =
+    let world = body_a.world in
+    World.check_owner operation world;
+    World.check_owner operation body_b.world;
+    if world.token <> body_b.world.token then
+      invalid operation "both bodies must belong to the same world";
+    let joint = { world; token = reserve_token operation } in
+    World.check_result operation
+      (call native joint (body_a.token, body_b.token) config);
+    joint
+
+  let of_kind operation kind joint =
+    if World.result_value operation (call is_kind_native joint kind) then
+      Some joint
+    else None
 
   let find (world : World.t) token =
     World.find_result "Joint.find"
@@ -1087,37 +1114,18 @@ module Joint = struct
     let config ?local_frame_a ?local_frame_b ?collide_connected ?rest_length
         ?spring ?limits ?motor () =
       let common =
-        {
-          frame_a = Option.map frame_data local_frame_a;
-          frame_b = Option.map frame_data local_frame_b;
-          collide_connected;
-        }
+        common_config local_frame_a local_frame_b collide_connected
       in
       let rest_length =
         Option.map (length "Joint.Distance.config" "rest_length") rest_length
       in
       { common; rest_length; spring; limits; motor }
 
-    let create ~(body_a : Body.t) ~(body_b : Body.t) config =
-      let operation = "Joint.Distance.create" in
-      let world = body_a.world in
-      World.check_owner operation world;
-      World.check_owner operation body_b.world;
-      if world.token <> body_b.world.token then
-        invalid operation "both bodies must belong to the same world";
-      let joint = { world; token = reserve_token operation } in
-      World.check_result operation
-        (call create_native joint (body_a.token, body_b.token) config);
-      joint
+    let create = create_with "Joint.Distance.create" create_native
 
     let to_joint joint = joint
 
-    let of_joint joint =
-      if
-        World.result_value "Joint.Distance.of_joint"
-          (call is_distance_native joint)
-      then Some joint
-      else None
+    let of_joint = of_kind "Joint.Distance.of_joint" Distance_kind
 
     let rest_length joint =
       World.result_value "Joint.Distance.rest_length"
@@ -1159,6 +1167,215 @@ module Joint = struct
     let motor_settings =
       settings "Joint.Distance.motor_settings" Motor_settings (fun f ->
           (f.(0), f.(1)))
+  end
+
+  module Axis_joint (Axis : sig
+    val name : string
+
+    val kind : joint_kind
+  end) =
+  struct
+    type t = joint
+
+    type spring = float * float * float
+
+    type limits = float * float
+
+    type motor = float * float
+
+    (* Field and constructor order match axis_joint_stubs.c. *)
+    type config = {
+      common : common_config;
+      spring : spring option;
+      limits : limits option;
+      motor : motor option;
+    }
+
+    type feature =
+      | Spring of spring option
+      | Limits of limits option
+      | Motor of motor option
+
+    type feature_query = Spring_settings | Limit_settings | Motor_settings
+
+    type measurement = Position | Speed | Effort
+
+    external create_native :
+      World.native ->
+      int ->
+      int64 ->
+      int64 * int64 ->
+      joint_kind * config ->
+      unit World.call_result = "ocaml_box2d_axis_joint_create"
+
+    external set_feature_native :
+      World.native ->
+      int ->
+      int64 ->
+      joint_kind ->
+      feature ->
+      unit World.call_result = "ocaml_box2d_axis_joint_set_feature"
+
+    external feature_native :
+      World.native ->
+      int ->
+      int64 ->
+      joint_kind ->
+      feature_query ->
+      float array option World.call_result = "ocaml_box2d_axis_joint_feature"
+
+    external measure_native :
+      World.native ->
+      int ->
+      int64 ->
+      joint_kind ->
+      measurement ->
+      float World.call_result = "ocaml_box2d_axis_joint_measure"
+
+    let config ?local_frame_a ?local_frame_b ?collide_connected ?spring ?limits
+        ?motor () =
+      let common =
+        common_config local_frame_a local_frame_b collide_connected
+      in
+      { common; spring; limits; motor }
+
+    let create =
+      create_with (Axis.name ^ ".create")
+        (fun native owner token bodies config ->
+          create_native native owner token bodies (Axis.kind, config))
+
+    let to_joint joint = joint
+
+    let of_joint = of_kind (Axis.name ^ ".of_joint") Axis.kind
+
+    let spring_values ~hertz ~damping_ratio ~target =
+      let operation = Axis.name ^ ".spring" in
+      let hertz = nonnegative_single operation "hertz" hertz in
+      let damping_ratio =
+        nonnegative_single operation "damping_ratio" damping_ratio
+      in
+      (hertz, damping_ratio, target)
+
+    let motor_values ~speed ~name ~effort =
+      let operation = Axis.name ^ ".motor" in
+      let speed = signed_single operation "speed" speed in
+      let effort = nonnegative_single operation name effort in
+      (speed, effort)
+
+    let set operation wrap joint setting =
+      World.check_result operation
+        (call set_feature_native joint Axis.kind (wrap setting))
+
+    let set_spring = set (Axis.name ^ ".set_spring") (fun v -> Spring v)
+
+    let set_limits = set (Axis.name ^ ".set_limits") (fun v -> Limits v)
+
+    let set_motor = set (Axis.name ^ ".set_motor") (fun v -> Motor v)
+
+    let settings operation query unpack joint =
+      Option.map unpack
+        (World.result_value operation
+           (call feature_native joint Axis.kind query))
+
+    let spring_settings =
+      settings (Axis.name ^ ".spring_settings") Spring_settings (fun f ->
+          (f.(0), f.(1), f.(2)))
+
+    let motor_settings =
+      settings (Axis.name ^ ".motor_settings") Motor_settings (fun f ->
+          (f.(0), f.(1)))
+
+    let limit_settings operation =
+      settings operation Limit_settings (fun f -> (f.(0), f.(1)))
+
+    let measure operation query joint =
+      World.result_value operation (call measure_native joint Axis.kind query)
+
+    let current_speed = measure (Axis.name ^ ".current_speed") Speed
+  end
+
+  module Revolute = struct
+    include Axis_joint (struct
+      let name = "Joint.Revolute"
+
+      let kind = Revolute_kind
+    end)
+
+    let native_pi = single Float.pi
+
+    (* Match the single-precision product in the tagged limit setters. *)
+    let angle_limit = single (single 0.99 *. native_pi)
+
+    let checked_angle operation name ~bound ~range value =
+      let rounded = signed_single operation name value in
+      if Float.abs rounded > bound then
+        invalid operation (name ^ " must be in " ^ range ^ " radians");
+      rounded
+
+    let spring ~hertz ~damping_ratio ?(target_angle = 0.) () =
+      let target =
+        checked_angle "Joint.Revolute.spring" "target_angle" ~bound:native_pi
+          ~range:"[-pi, pi]" target_angle
+      in
+      spring_values ~hertz ~damping_ratio ~target
+
+    let limits ~lower_angle ~upper_angle =
+      let operation = "Joint.Revolute.limits" in
+      let angle name =
+        checked_angle operation name ~bound:angle_limit
+          ~range:"[-0.99*pi, 0.99*pi]"
+      in
+      let lower = angle "lower_angle" lower_angle in
+      let upper = angle "upper_angle" upper_angle in
+      if lower_angle > upper_angle then
+        invalid operation "lower_angle must not exceed upper_angle";
+      (lower, upper)
+
+    let motor ~speed ~max_torque =
+      motor_values ~speed ~name:"max_torque" ~effort:max_torque
+
+    let angle_limits = limit_settings "Joint.Revolute.angle_limits"
+
+    let current_angle = measure "Joint.Revolute.current_angle" Position
+
+    let motor_torque = measure "Joint.Revolute.motor_torque" Effort
+  end
+
+  module Prismatic = struct
+    include Axis_joint (struct
+      let name = "Joint.Prismatic"
+
+      let kind = Prismatic_kind
+    end)
+
+    let spring ~hertz ~damping_ratio ?(target_translation = 0.) () =
+      let target =
+        signed_single "Joint.Prismatic.spring" "target_translation"
+          target_translation
+      in
+      spring_values ~hertz ~damping_ratio ~target
+
+    let limits ~lower_translation ~upper_translation =
+      let operation = "Joint.Prismatic.limits" in
+      let lower =
+        signed_single operation "lower_translation" lower_translation
+      in
+      let upper =
+        signed_single operation "upper_translation" upper_translation
+      in
+      if lower_translation > upper_translation then
+        invalid operation "lower_translation must not exceed upper_translation";
+      (lower, upper)
+
+    let motor ~speed ~max_force =
+      motor_values ~speed ~name:"max_force" ~effort:max_force
+
+    let translation_limits = limit_settings "Joint.Prismatic.translation_limits"
+
+    let current_translation =
+      measure "Joint.Prismatic.current_translation" Position
+
+    let motor_force = measure "Joint.Prismatic.motor_force" Effort
   end
 end
 

@@ -530,6 +530,162 @@ module Joint : sig
     val motor_settings : t -> (float * float) option
     (** Target speed and maximum force if the motor flag is enabled. *)
   end
+
+  module Revolute : sig
+    (** A hinge keeps the frame origins together and allows relative rotation.
+        The angle is zero when the frame rotations agree. *)
+
+    type t
+
+    type config
+
+    type spring
+
+    type limits
+
+    type motor
+
+    val spring :
+      hertz:float ->
+      damping_ratio:float ->
+      ?target_angle:float ->
+      unit ->
+      spring
+    (** Nonnegative frequency and damping. The target is in radians in [-pi, pi]
+        after conversion to single precision. The default is zero. *)
+
+    val limits : lower_angle:float -> upper_angle:float -> limits
+    (** Ordered angles in radians in [-0.99*pi, 0.99*pi] in single precision.
+        The binding does not wrap or clamp the endpoints. *)
+
+    val motor : speed:float -> max_torque:float -> motor
+    (** Target speed in radians per second and nonnegative torque in
+        newton-meters. *)
+
+    val config :
+      ?local_frame_a:Transform.t ->
+      ?local_frame_b:Transform.t ->
+      ?collide_connected:bool ->
+      ?spring:spring ->
+      ?limits:limits ->
+      ?motor:motor ->
+      unit ->
+      config
+    (** Omitted fields retain the native defaults. *)
+
+    val create : body_a:Body.t -> body_b:Body.t -> config -> t
+    (** Connect two distinct live bodies in the same open world. *)
+
+    val to_joint : t -> joint
+
+    val of_joint : joint -> t option
+    (** Return a typed handle if the live joint is a revolute joint. *)
+
+    val set_spring : t -> spring option -> unit
+    (** Replace the settings or disable the spring with [None]. *)
+
+    val set_limits : t -> limits option -> unit
+    (** Replace the settings or disable the limits with [None]. *)
+
+    val set_motor : t -> motor option -> unit
+    (** Replace the settings or disable the motor with [None]. *)
+
+    val spring_settings : t -> (float * float * float) option
+    (** Frequency, damping ratio, and target angle of an enabled spring. *)
+
+    val angle_limits : t -> (float * float) option
+    (** Lower and upper angle if the limits are enabled. *)
+
+    val motor_settings : t -> (float * float) option
+    (** Target speed and maximum torque of an enabled motor. *)
+
+    val current_angle : t -> float
+    (** Relative rotation of the frames in radians. *)
+
+    val current_speed : t -> float
+    (** Relative angular speed in radians per second. *)
+
+    val motor_torque : t -> float
+    (** Current native motor torque in newton-meters. *)
+  end
+
+  module Prismatic : sig
+    (** A slider allows motion along the x-axis of frame A. It locks the
+        relative rotation of the frames. Translation is zero when the frame
+        origins coincide. *)
+
+    type t
+
+    type config
+
+    type spring
+
+    type limits
+
+    type motor
+
+    val spring :
+      hertz:float ->
+      damping_ratio:float ->
+      ?target_translation:float ->
+      unit ->
+      spring
+    (** Nonnegative frequency and damping. The signed target is in meters. The
+        default is zero. *)
+
+    val limits : lower_translation:float -> upper_translation:float -> limits
+    (** Ordered signed translations in meters. *)
+
+    val motor : speed:float -> max_force:float -> motor
+    (** Target speed in meters per second and nonnegative force in newtons. *)
+
+    val config :
+      ?local_frame_a:Transform.t ->
+      ?local_frame_b:Transform.t ->
+      ?collide_connected:bool ->
+      ?spring:spring ->
+      ?limits:limits ->
+      ?motor:motor ->
+      unit ->
+      config
+    (** Omitted fields retain the native defaults. *)
+
+    val create : body_a:Body.t -> body_b:Body.t -> config -> t
+    (** Connect two distinct live bodies in the same open world. *)
+
+    val to_joint : t -> joint
+
+    val of_joint : joint -> t option
+    (** Return a typed handle if the live joint is a prismatic joint. *)
+
+    val set_spring : t -> spring option -> unit
+    (** Replace the settings or disable the spring with [None]. *)
+
+    val set_limits : t -> limits option -> unit
+    (** Replace the settings or disable the limits with [None]. *)
+
+    val set_motor : t -> motor option -> unit
+    (** Replace the settings or disable the motor with [None]. *)
+
+    val spring_settings : t -> (float * float * float) option
+    (** Frequency, damping ratio, and target translation of an enabled spring.
+    *)
+
+    val translation_limits : t -> (float * float) option
+    (** Lower and upper translation if the limits are enabled. *)
+
+    val motor_settings : t -> (float * float) option
+    (** Target speed and maximum force of an enabled motor. *)
+
+    val current_translation : t -> float
+    (** Signed translation along the axis in meters. *)
+
+    val current_speed : t -> float
+    (** Current translation speed in meters per second. *)
+
+    val motor_force : t -> float
+    (** Current native motor force in newtons. *)
+  end
 end
 
 type copy_result = Copied of int | Need_capacity of int

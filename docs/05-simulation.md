@@ -134,6 +134,15 @@ precision. The binding rejects lengths that Box2D would clamp in its setters, so
 updates use the same range. Spring stiffness and damping and the motor's force limit must be
 nonnegative. Limits and the motor have no effect while the spring is disabled, as in Box2D.
 
+A revolute joint keeps the frame origins together and allows relative rotation. Its limits must be
+ordered and within `±0.99 * B2_PI`. Its spring target must be within `±B2_PI`. The binding checks
+these ranges in single precision on creation and update. It rejects angles that native creation
+would clamp and does not wrap limit endpoints.
+
+A prismatic joint permits travel along the x-axis of frame A. It locks the relative angle of the
+frames. Translation is zero when the frame origins coincide. Limits and spring targets are signed
+lengths in meters. The lower limit must not exceed the upper limit.
+
 SIM-15. Joint threshold events report a threshold crossing condition as defined by Box2D. They do
 not automatically destroy a joint. The application decides when to destroy it.
 
