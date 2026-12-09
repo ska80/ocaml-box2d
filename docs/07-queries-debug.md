@@ -15,8 +15,9 @@ line segment.
 QUERY-01. Use the tagged public API. Accept origin and translation for casts, not two ambiguous
 points. Use the native query filter.
 
-QUERY-02. Document that a ray cast can ignore initial overlap. Document that AABB overlap produces
-broad-phase candidates, not exact geometric intersections.
+QUERY-02. The tagged closest ray cast ignores fraction-zero hits, including initial overlap.  The
+all-hit cast copies Box2D's reports, which can include a fraction and normal of zero for initial
+overlap. AABB overlap produces broad-phase candidates, not exact intersections.
 
 QUERY-03. Use C collectors for native callback-based queries. Keep callbacks free of OCaml access
 and world mutations. Convert native IDs to live binding tokens before returning results.
@@ -34,6 +35,23 @@ failure.
 
 QUERY-07. Validate shapes, bounds, translations and filters before a query. Reject stale
 worlds. Query callbacks must not permit application code to run inside native traversal.
+
+The query filter has 64-bit category and mask fields. Omitted fields keep the native query
+defaults. It is distinct from a shape filter and has no group index. Overlap bounds are in world
+coordinates. Reject reversed bounds and an extent that overflows single precision.
+
+Cast points and normals are in world coordinates. The hit fraction is in [0, 1]. A shape cast
+rotates its geometry about the origin by the supplied angle before casting. It does not rotate
+during the cast. Shape proxies use validated `Geometry.t` definitions without creating a body or
+shape. Reject a nonzero translation component that rounds to zero. Reject cast inputs whose length,
+start, end, or swept bounds cannot be calculated safely in single precision. Exact zero translation
+is allowed and uses native behavior.
+
+Query results describe current world state, not a simulation snapshot. A successful bulk query
+records the source world token and its current step sequence. A world that has not stepped has no
+sequence in the result. The caller owns the results and can use them after world destruction.  Do
+not access the output buffer during a query. The binding reuses private collector storage but reruns
+the query on a capacity retry.
 
 ## Debug geometry
 

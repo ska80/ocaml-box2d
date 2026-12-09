@@ -38,6 +38,7 @@ new physics engine.
 | [26-m3-axis-joints.md](26-m3-axis-joints.md) | M3 revolute and prismatic joints, limits, motors, and springs |
 | [27-m3-weld-wheel-motor.md](27-m3-weld-wheel-motor.md) | M3 weld, wheel, and motor joints and simulation results |
 | [28-m3-joint-threshold-events.md](28-m3-joint-threshold-events.md) | M3 joint thresholds, copied events, and transfer measurements |
+| [29-m3-spatial-queries.md](29-m3-spatial-queries.md) | M3 ray casts, AABB candidates, shape casts, and query measurements |
 
 ## Reading rules
 

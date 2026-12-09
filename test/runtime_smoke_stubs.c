@@ -437,3 +437,139 @@ CAMLprim value ocaml_box2d_test_joint_event_buffer_valid(value buffer) {
     CAMLparam1(buffer);
     CAMLreturn(Val_bool(box2d_joint_event_buffer_valid(buffer)));
 }
+
+/* Record the actual native fixture or alter a test callback argument. */
+enum query_view { RECORD_QUERY, BAD_QUERY_ID, BAD_QUERY_FRACTION, NATIVE_QUERY };
+static _Thread_local enum query_view next_query_view = NATIVE_QUERY;
+typedef struct {
+    b2ShapeId shape;
+    b2Pos     point;
+    b2Vec2    normal;
+    float     fraction;
+} query_row;
+static _Thread_local query_row query_rows[8];
+static _Thread_local int       query_row_count;
+
+typedef struct {
+    b2CastResultCallbackFcn* receive;
+    void*                    context;
+    enum query_view          view;
+    int                      seen;
+} query_cast_test;
+
+static enum query_view take_query_view(void) {
+    enum query_view view = next_query_view;
+    next_query_view      = NATIVE_QUERY;
+    if (view == RECORD_QUERY) query_row_count = 0;
+    return view;
+}
+
+static void record_query_row(query_row row) {
+    if (query_row_count >= (int)(sizeof(query_rows) / sizeof(query_rows[0]))) abort();
+    query_rows[query_row_count++] = row;
+}
+
+static float observe_cast(b2ShapeId shape, b2Pos point, b2Vec2 normal, float fraction, void* data) {
+    query_cast_test* test = data;
+    if (test->view == RECORD_QUERY) record_query_row((query_row){shape, point, normal, fraction});
+    if (++test->seen == 2) {
+        if (test->view == BAD_QUERY_ID) shape = b2_nullShapeId;
+        if (test->view == BAD_QUERY_FRACTION) fraction = NAN;
+    }
+    return test->receive(shape, point, normal, fraction, test->context);
+}
+
+b2TreeStats __real_b2World_CastRay(b2WorldId id, b2Pos origin, b2Vec2 translation,
+                                   b2QueryFilter filter, b2CastResultCallbackFcn* receive,
+                                   void* data);
+
+b2TreeStats __wrap_b2World_CastRay(b2WorldId id, b2Pos origin, b2Vec2 translation,
+                                   b2QueryFilter filter, b2CastResultCallbackFcn* receive,
+                                   void* data) {
+    enum query_view view = take_query_view();
+    if (view == NATIVE_QUERY)
+        return __real_b2World_CastRay(id, origin, translation, filter, receive, data);
+    query_cast_test test = {receive, data, view, 0};
+    return __real_b2World_CastRay(id, origin, translation, filter, observe_cast, &test);
+}
+
+b2RayResult __real_b2World_CastRayClosest(b2WorldId id, b2Pos origin, b2Vec2 translation,
+                                          b2QueryFilter filter);
+
+b2RayResult __wrap_b2World_CastRayClosest(b2WorldId id, b2Pos origin, b2Vec2 translation,
+                                          b2QueryFilter filter) {
+    enum query_view view   = take_query_view();
+    b2RayResult     result = __real_b2World_CastRayClosest(id, origin, translation, filter);
+    if (view == RECORD_QUERY && result.hit)
+        record_query_row((query_row){result.shapeId, result.point, result.normal, result.fraction});
+    return result;
+}
+
+b2TreeStats __real_b2World_CastShape(b2WorldId id, b2Pos origin, const b2ShapeProxy* proxy,
+                                     b2Vec2 translation, b2QueryFilter filter,
+                                     b2CastResultCallbackFcn* receive, void* data);
+
+b2TreeStats __wrap_b2World_CastShape(b2WorldId id, b2Pos origin, const b2ShapeProxy* proxy,
+                                     b2Vec2 translation, b2QueryFilter filter,
+                                     b2CastResultCallbackFcn* receive, void* data) {
+    enum query_view view = take_query_view();
+    if (view == NATIVE_QUERY)
+        return __real_b2World_CastShape(id, origin, proxy, translation, filter, receive, data);
+    query_cast_test test = {receive, data, view, 0};
+    return __real_b2World_CastShape(id, origin, proxy, translation, filter, observe_cast, &test);
+}
+
+typedef struct {
+    b2OverlapResultCallbackFcn* receive;
+    void*                       context;
+} query_overlap_test;
+
+static bool observe_overlap(b2ShapeId shape, void* data) {
+    query_overlap_test* test = data;
+    record_query_row((query_row){.shape = shape});
+    return test->receive(shape, test->context);
+}
+
+b2TreeStats __real_b2World_OverlapAABB(b2WorldId id, b2Pos origin, b2AABB bounds,
+                                       b2QueryFilter filter, b2OverlapResultCallbackFcn* receive,
+                                       void* data);
+
+b2TreeStats __wrap_b2World_OverlapAABB(b2WorldId id, b2Pos origin, b2AABB bounds,
+                                       b2QueryFilter filter, b2OverlapResultCallbackFcn* receive,
+                                       void* data) {
+    if (take_query_view() != RECORD_QUERY)
+        return __real_b2World_OverlapAABB(id, origin, bounds, filter, receive, data);
+    query_overlap_test test = {receive, data};
+    return __real_b2World_OverlapAABB(id, origin, bounds, filter, observe_overlap, &test);
+}
+
+CAMLprim value ocaml_box2d_test_use_query_view(value view) {
+    next_query_view = (enum query_view)Int_val(view);
+    return Val_unit;
+}
+
+CAMLprim value ocaml_box2d_test_query_row_count(value unit) {
+    (void)unit;
+    return Val_int(query_row_count);
+}
+
+CAMLprim value ocaml_box2d_test_query_row(value index) {
+    CAMLparam1(index);
+    CAMLlocal2(token, fields);
+    int i = Int_val(index);
+    if (i < 0 || i >= query_row_count) caml_invalid_argument("No such native query row");
+    query_row row = query_rows[i];
+    token         = caml_copy_int64(shape_key(row.shape));
+    fields        = caml_alloc_float_array(5);
+    Store_double_array_field(fields, 0, row.point.x);
+    Store_double_array_field(fields, 1, row.point.y);
+    Store_double_array_field(fields, 2, row.normal.x);
+    Store_double_array_field(fields, 3, row.normal.y);
+    Store_double_array_field(fields, 4, row.fraction);
+    CAMLreturn(caml_alloc_2(0, token, fields));
+}
+
+CAMLprim value ocaml_box2d_test_query_buffer_valid(value hits, value buffer) {
+    CAMLparam2(hits, buffer);
+    CAMLreturn(Val_bool(box2d_query_buffer_valid(buffer, Bool_val(hits))));
+}

@@ -20,6 +20,7 @@
    joint_stubs
    movement_stubs
    pose_joint_stubs
+   query_stubs
    registry
    runtime_stubs
    sensor_stubs

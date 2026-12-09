@@ -168,6 +168,11 @@ module World = struct
     | Wrong_joint_kind
     | Invalid_joint_snapshot
     | Invalid_joint_buffer
+    | Invalid_query_cast
+    | Invalid_query_bounds
+    | Invalid_query_buffer
+    | Invalid_query_result
+    | Query_allocation_failed
     | Value of 'a
   [@@warning "-37"]
 
@@ -238,7 +243,7 @@ module World = struct
     | Resource_creation_failed ->
         error operation Native_creation_failed "Box2D returned a null resource."
     | Registry_allocation_failed | Snapshot_allocation_failed
-    | Transform_allocation_failed ->
+    | Transform_allocation_failed | Query_allocation_failed ->
         raise Out_of_memory
     | Invalid_geometry ->
         invalid operation
@@ -280,6 +285,18 @@ module World = struct
           "Could not resolve a valid joint event snapshot."
     | Invalid_joint_buffer ->
         invalid operation "invalid joint event buffer columns or capacity"
+    | Invalid_query_cast ->
+        invalid operation
+          "cast origin, translation, or swept bounds exceed the \
+           single-precision range"
+    | Invalid_query_bounds ->
+        invalid operation
+          "query bounds must be ordered with finite single-precision extents"
+    | Invalid_query_buffer ->
+        invalid operation "invalid query buffer columns or capacity"
+    | Invalid_query_result ->
+        error operation Invalid_native_state
+          "Could not resolve a valid result from the native query."
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -2125,6 +2142,185 @@ module Event = struct
 
     let read = read_rows create count copy_into rows
   end
+end
+
+module Query = struct
+  open Bigarray
+  open Bulk_columns
+
+  type filter = { category_bits : int64 option; mask_bits : int64 option }
+
+  type hit = {
+    shape_token : int64;
+    point : Vec2.t;
+    normal : Vec2.t;
+    fraction : float;
+  }
+
+  type token_column = (int64, int64_elt, c_layout) Array1.t
+
+  type float_column = (float, float32_elt, c_layout) Array1.t
+
+  let filter ?category_bits ?mask_bits () = { category_bits; mask_bits }
+
+  let default_filter = filter ()
+
+  let make_hit shape_token px py nx ny fraction =
+    { shape_token; point = Vec2.v px py; normal = Vec2.v nx ny; fraction }
+
+  module Hits = struct
+    (* Field order matches query_stubs.c. *)
+    type buffer = {
+      capacity : int;
+      shapes : token_column;
+      point_x : float_column;
+      point_y : float_column;
+      normal_x : float_column;
+      normal_y : float_column;
+      fractions : float_column;
+      metadata : token_column;
+    }
+
+    let create ~capacity =
+      check_capacity "Query.Hits.create" (8 + (5 * 4)) capacity;
+      let column () = Array1.create float32 c_layout capacity in
+      {
+        capacity;
+        shapes = Array1.create int64 c_layout capacity;
+        point_x = column ();
+        point_y = column ();
+        normal_x = column ();
+        normal_y = column ();
+        fractions = column ();
+        metadata = create_metadata ();
+      }
+
+    let capacity buffer = buffer.capacity
+
+    let length buffer = Int64.to_int buffer.metadata.{0}
+
+    let world_token buffer = optional_metadata buffer.metadata 1
+
+    let step_sequence buffer = optional_metadata buffer.metadata 2
+
+    let shapes buffer = buffer.shapes
+
+    let point_x buffer = buffer.point_x
+
+    let point_y buffer = buffer.point_y
+
+    let normal_x buffer = buffer.normal_x
+
+    let normal_y buffer = buffer.normal_y
+
+    let fractions buffer = buffer.fractions
+
+    let rows buffer =
+      Array.init (length buffer) (fun i ->
+          make_hit buffer.shapes.{i} buffer.point_x.{i} buffer.point_y.{i}
+            buffer.normal_x.{i} buffer.normal_y.{i} buffer.fractions.{i})
+  end
+
+  module Overlaps = struct
+    (* Field order matches query_stubs.c. *)
+    type buffer = {
+      capacity : int;
+      shapes : token_column;
+      metadata : token_column;
+    }
+
+    let create ~capacity =
+      check_capacity "Query.Overlaps.create" 8 capacity;
+      {
+        capacity;
+        shapes = Array1.create int64 c_layout capacity;
+        metadata = create_metadata ();
+      }
+
+    let capacity buffer = buffer.capacity
+
+    let length buffer = Int64.to_int buffer.metadata.{0}
+
+    let world_token buffer = optional_metadata buffer.metadata 1
+
+    let step_sequence buffer = optional_metadata buffer.metadata 2
+
+    let shapes buffer = buffer.shapes
+
+    let rows buffer = Array.init (length buffer) (fun i -> buffer.shapes.{i})
+  end
+
+  type point = float * float
+
+  (* Field and constructor order match query_stubs.c. *)
+  type cast = { origin : point; translation : point; filter : filter }
+
+  type request =
+    | Ray of cast
+    | Aabb of point * point * filter
+    | Shape of cast * Geometry.t * float
+
+  external closest_native :
+    World.native ->
+    int ->
+    cast ->
+    (int64 * float * float * float * float * float) option World.call_result
+    = "ocaml_box2d_query_ray_closest"
+
+  external hits_native :
+    World.native ->
+    int ->
+    int64 ->
+    request ->
+    Hits.buffer ->
+    copy_result World.call_result = "ocaml_box2d_query_copy"
+
+  external overlaps_native :
+    World.native ->
+    int ->
+    int64 ->
+    request ->
+    Overlaps.buffer ->
+    copy_result World.call_result = "ocaml_box2d_query_copy"
+
+  let cast operation ~origin ~translation filter =
+    let x = signed_single operation "translation x" (Vec2.x translation) in
+    let y = signed_single operation "translation y" (Vec2.y translation) in
+    { origin = vec_pair origin; translation = (x, y); filter }
+
+  let cast_ray_closest (world : World.t) ?(filter = default_filter) ~origin
+      ~translation () =
+    let operation = "Query.cast_ray_closest" in
+    let input = cast operation ~origin ~translation filter in
+    World.result_value operation
+      (closest_native world.native (domain_id ()) input)
+    |> Option.map (fun (token, px, py, nx, ny, fraction) ->
+        make_hit token px py nx ny fraction)
+
+  let cast_ray_into (world : World.t) ?(filter = default_filter) ~origin
+      ~translation buffer =
+    let operation = "Query.cast_ray_into" in
+    let input = cast operation ~origin ~translation filter in
+    World.result_value operation
+      (hits_native world.native (domain_id ()) world.token (Ray input) buffer)
+
+  let overlap_aabb_into (world : World.t) ?(filter = default_filter) ~lower
+      ~upper buffer =
+    let operation = "Query.overlap_aabb_into" in
+    if Vec2.x lower > Vec2.x upper || Vec2.y lower > Vec2.y upper then
+      invalid operation "lower bounds must not exceed upper bounds";
+    let request = Aabb (vec_pair lower, vec_pair upper, filter) in
+    World.result_value operation
+      (overlaps_native world.native (domain_id ()) world.token request buffer)
+
+  let cast_shape_into (world : World.t) ?(filter = default_filter) ?(angle = 0.)
+      ~origin ~translation geometry buffer =
+    let operation = "Query.cast_shape_into" in
+    let input = cast operation ~origin ~translation filter in
+    let angle = Transform.normalize_angle operation angle in
+    let request = Shape (input, geometry, angle) in
+    World.result_value operation
+      (hits_native world.native (domain_id ()) world.token request buffer)
 end
 
 module Transform_buffer = struct

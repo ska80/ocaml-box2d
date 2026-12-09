@@ -79,6 +79,19 @@ external joint_event_key : int -> int64 = "ocaml_box2d_test_joint_event_key"
 external joint_event_buffer_valid : 'a -> bool
   = "ocaml_box2d_test_joint_event_buffer_valid"
 
+type query_view = Record_query | Bad_query_id | Bad_query_fraction
+
+external use_query_view : query_view -> unit = "ocaml_box2d_test_use_query_view"
+
+external query_row_count : unit -> int = "ocaml_box2d_test_query_row_count"
+
+external query_row : int -> int64 * float array = "ocaml_box2d_test_query_row"
+
+external query_buffer_valid : bool -> 'a -> bool
+  = "ocaml_box2d_test_query_buffer_valid"
+
+module Hits = Query.Hits
+module Overlaps = Query.Overlaps
 module Distance = Joint.Distance
 module Batch = Transform_buffer
 module Movement = Event.Movement
@@ -139,6 +152,12 @@ let test_gate () =
               Contact_hit.copy_into world (Contact_hit.create ~capacity:0));
           expect_busy "Event.Movement.copy_into" (fun () ->
               Movement.copy_into world (Movement.create ~capacity:0));
+          expect_busy "Query.cast_ray_closest" (fun () ->
+              Query.cast_ray_closest world ~origin:Vec2.zero
+                ~translation:Vec2.zero ());
+          expect_busy "Query.overlap_aabb_into" (fun () ->
+              Query.overlap_aabb_into world ~lower:Vec2.zero ~upper:Vec2.zero
+                (Overlaps.create ~capacity:0));
           expect_busy "Transform_buffer.read_into" (fun () ->
               let tokens =
                 Bigarray.Array1.of_array Bigarray.int64 Bigarray.c_layout [||]
@@ -989,6 +1008,189 @@ let test_joint_event_capture_failure () =
       expect_invalid_view world Missing_joint_events 1L);
   expect_count 0
 
+let query_circle world x =
+  let body = Body.create world (Body.config ~position:(Vec2.v x 0.) ()) in
+  let shape =
+    Shape.create body (Shape.config ())
+      (Geometry.circle ~center:Vec2.zero ~radius:0.5)
+  in
+  (Shape.token shape, last_circle_key ())
+
+let query_ray world buffer =
+  Query.cast_ray_into world ~origin:Vec2.zero ~translation:(Vec2.v 40. 0.)
+    buffer
+
+let query_overlap world buffer =
+  Query.overlap_aabb_into world ~lower:(Vec2.v (-1.) (-1.))
+    ~upper:(Vec2.v 40. 1.) buffer
+
+let test_native_queries () =
+  World.with_world sensor_config (fun world ->
+      let shapes =
+        List.init 4 (fun i -> query_circle world [| 7.; 0.; 3.; 3. |].(i))
+      in
+      let token key =
+        fst (List.find (fun (_, native) -> native = key) shapes)
+      in
+      let native_rows () =
+        Array.init (query_row_count ()) (fun i ->
+            let key, f = query_row i in
+            Query.
+              {
+                shape_token = token key;
+                point = Vec2.v f.(0) f.(1);
+                normal = Vec2.v f.(2) f.(3);
+                fraction = f.(4);
+              })
+      in
+      let compare_hit (a : Query.hit) (b : Query.hit) =
+        let compare_fraction = Float.compare a.fraction b.fraction in
+        if compare_fraction = 0 then Int64.compare a.shape_token b.shape_token
+        else compare_fraction
+      in
+      let compare_cast actual =
+        let expected = native_rows () in
+        Array.sort compare_hit expected;
+        if actual <> expected then
+          failwith "Sorted cast rows differ from native results"
+      in
+      let hits = Hits.create ~capacity:4 in
+      use_query_view Record_query;
+      if query_ray world hits <> Copied 4 then
+        failwith "Wrong native ray fixture count";
+      compare_cast (Hits.rows hits);
+      use_query_view Record_query;
+      let closest =
+        Query.cast_ray_closest world ~origin:Vec2.zero
+          ~translation:(Vec2.v 40. 0.) ()
+      in
+      (match native_rows () with
+      | [| hit |] when closest = Some hit -> ()
+      | _ -> failwith "Closest hit did not match Box2D");
+      use_query_view Record_query;
+      let proxy = Geometry.circle ~center:Vec2.zero ~radius:0.25 in
+      if
+        Query.cast_shape_into world ~origin:Vec2.zero
+          ~translation:(Vec2.v 40. 0.) proxy hits
+        <> Copied 4
+      then failwith "Wrong native shape cast fixture count";
+      compare_cast (Hits.rows hits);
+      use_query_view Record_query;
+      let overlaps = Overlaps.create ~capacity:4 in
+      if query_overlap world overlaps <> Copied 4 then
+        failwith "Wrong native overlap fixture count";
+      let tokens =
+        Array.init (query_row_count ()) (fun i -> token (fst (query_row i)))
+      in
+      Array.sort Int64.compare tokens;
+      if Overlaps.rows overlaps <> tokens then
+        failwith "Sorted AABB candidates differ from native results");
+  expect_count 0
+
+let test_invalid_query_buffers () =
+  let open Bigarray in
+  let buffer = Hits.create ~capacity:2 in
+  let metadata = Array1.create int64 c_layout 3 in
+  let mock capacity fractions =
+    ( capacity,
+      Hits.shapes buffer,
+      Hits.point_x buffer,
+      Hits.point_y buffer,
+      Hits.normal_x buffer,
+      Hits.normal_y buffer,
+      fractions,
+      metadata )
+  in
+  if
+    not
+      (query_buffer_valid true buffer
+      && query_buffer_valid false (Overlaps.create ~capacity:2))
+  then failwith "Rejected a valid query buffer";
+  let reject tag buffer =
+    if query_buffer_valid true buffer then
+      failwith ("Accepted invalid query buffer: " ^ tag)
+  in
+  reject "family" (Overlaps.create ~capacity:2);
+  reject "kind" (mock 2 (Array1.create int64 c_layout 2));
+  reject "layout" (mock 2 (Array1.create float32 fortran_layout 2));
+  reject "dimension" (mock 2 (Array2.create float32 c_layout 2 1));
+  reject "length" (mock 2 (Array1.create float32 c_layout 1));
+  reject "overflow" (mock max_int (Hits.fractions buffer))
+
+let test_query_allocation_failure () =
+  World.with_world sensor_config (fun world ->
+      ignore (query_circle world 1.5);
+      let hits = Hits.create ~capacity:17 in
+      if query_ray world hits <> Copied 1 then
+        failwith "Missing initial hit before query fault";
+      let old = Hits.rows hits in
+      for i = 1 to 16 do
+        ignore (query_circle world (1.5 +. (float i *. 2.)))
+      done;
+      step world;
+      fail_snapshot_resize ();
+      (match query_ray world hits with
+      | exception Out_of_memory -> ()
+      | _ -> failwith "Expected collector growth failure after a valid prefix");
+      if
+        Hits.rows hits <> old
+        || Hits.step_sequence hits <> None
+        || World.step_sequence world <> 1L
+      then failwith "Failed ray query changed the earlier result";
+      if query_ray world hits <> Copied 17 then
+        failwith "Could not retry the ray query after OOM";
+      let overlaps = Overlaps.create ~capacity:17 in
+      fail_snapshot_resize ();
+      (match query_overlap world overlaps with
+      | exception Out_of_memory -> ()
+      | _ -> failwith "Expected overlap collector allocation failure");
+      if Overlaps.length overlaps <> 0 || Overlaps.world_token overlaps <> None
+      then failwith "Failed overlap changed the destination";
+      if query_overlap world overlaps <> Copied 17 then
+        failwith "Could not retry the overlap after OOM";
+      let warm = snapshot_resizes () in
+      for _ = 1 to 20 do
+        if
+          query_ray world hits <> Copied 17
+          || query_overlap world overlaps <> Copied 17
+        then failwith "Lost a warmed query result"
+      done;
+      if snapshot_resizes () <> warm then
+        failwith "Steady queries grew their collectors");
+  expect_count 0
+
+let test_query_invariant_failure () =
+  List.iter
+    (fun view ->
+      World.with_world sensor_config (fun world ->
+          ignore (query_circle world 2.);
+          let buffer = Hits.create ~capacity:2 in
+          if query_ray world buffer <> Copied 1 then
+            failwith "Missing initial query result";
+          let previous = Hits.rows buffer in
+          ignore (query_circle world 4.);
+          use_query_view view;
+          (match query_ray world buffer with
+          | exception
+              Error
+                {
+                  kind = Invalid_native_state;
+                  operation = "Query.cast_ray_into";
+                  _;
+                } ->
+              ()
+          | _ -> failwith "Accepted a corrupted native query hit");
+          if Hits.rows buffer <> previous || World.step_sequence world <> 0L
+          then
+            failwith
+              "Corrupted query published partial results or changed the \
+               sequence";
+          match query_ray world buffer with
+          | exception Error { kind = Failed_world; _ } -> ()
+          | _ -> failwith "Corrupt native query did not fail the world");
+      expect_count 0)
+    [ Bad_query_id; Bad_query_fraction ]
+
 let () =
   test_gate ();
   test_scope ();
@@ -1012,5 +1214,9 @@ let () =
   test_joint_event_buffer_layout ();
   test_joint_event_order_and_reuse ();
   test_joint_event_capture_failure ();
+  test_native_queries ();
+  test_invalid_query_buffers ();
+  test_query_allocation_failure ();
+  test_query_invariant_failure ();
   Gc.full_major ();
   print_endline "World gate and cleanup tests passed"

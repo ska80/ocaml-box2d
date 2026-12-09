@@ -143,7 +143,21 @@ let check_version () =
             || (Threshold.joints events).{0} <> Joint.token joint
             || Threshold.step_sequence events <> Some 2L
           then failwith "Wrong installed joint threshold event";
-          Joint.destroy joint);
+          Joint.destroy joint;
+          let target =
+            Shape.create ground (Shape.config ())
+              (Geometry.circle ~center:(Vec2.v 10. 0.) ~radius:0.5)
+          in
+          let origin = Vec2.v 8. 0. and translation = Vec2.v 4. 0. in
+          let buffer = Query.Hits.create ~capacity:1 in
+          if
+            Query.cast_ray_into world ~origin ~translation buffer <> Copied 1
+            || (Query.Hits.shapes buffer).{0} <> Shape.token target
+            || Query.Hits.step_sequence buffer <> Some 2L
+          then failwith "Wrong installed ray collector";
+          match Query.cast_ray_closest world ~origin ~translation () with
+          | Some hit when hit.shape_token = Shape.token target -> ()
+          | _ -> failwith "Wrong installed closest ray query");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

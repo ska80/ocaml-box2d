@@ -1166,6 +1166,136 @@ module Event : sig
   end
 end
 
+module Query : sig
+  (** Search current world state on the owner domain. These calls do not advance
+      time. Only C code runs inside the native query. *)
+
+  type filter
+
+  val filter : ?category_bits:int64 -> ?mask_bits:int64 -> unit -> filter
+  (** The native query filter uses all 64 bits of both fields and has no group
+      index. Omitted fields keep the native defaults. *)
+
+  type hit = {
+    shape_token : int64;
+    point : Vec2.t;
+    normal : Vec2.t;
+    fraction : float;
+  }
+  (** The point and normal are in world coordinates. The fraction is in [0, 1]
+      along the translation. The token identifies the shape when the query ran
+      and can outlive that shape. *)
+
+  type token_column =
+    (int64, Bigarray.int64_elt, Bigarray.c_layout) Bigarray.Array1.t
+
+  type float_column =
+    (float, Bigarray.float32_elt, Bigarray.c_layout) Bigarray.Array1.t
+
+  module Hits : sig
+    type buffer
+
+    val create : capacity:int -> buffer
+    (** Allocate caller-owned columns with no rows or metadata. *)
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+    (** The last advance at the time of the query. [None] before filling the
+        buffer or if the source world has not stepped. *)
+
+    val shapes : buffer -> token_column
+    (** Use only indices below [length] in any column. Do not access the buffer
+        or its columns during a query that fills it. *)
+
+    val point_x : buffer -> float_column
+
+    val point_y : buffer -> float_column
+
+    val normal_x : buffer -> float_column
+
+    val normal_y : buffer -> float_column
+
+    val fractions : buffer -> float_column
+
+    val rows : buffer -> hit array
+    (** Allocate records for the valid rows without borrowing the buffer. *)
+  end
+
+  module Overlaps : sig
+    type buffer
+
+    val create : capacity:int -> buffer
+    (** Allocate caller-owned columns with no rows or metadata. *)
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+
+    val shapes : buffer -> token_column
+    (** Candidate tokens. Use only indices below [length]. Do not access the
+        buffer or its column during a query that fills it. *)
+
+    val rows : buffer -> int64 array
+    (** Allocate a copy of the valid tokens. *)
+  end
+
+  val cast_ray_closest :
+    World.t ->
+    ?filter:filter ->
+    origin:Vec2.t ->
+    translation:Vec2.t ->
+    unit ->
+    hit option
+  (** Return the closest native hit. Box2D ignores fraction-zero hits, including
+      initial overlap. Box2D decides ties. The translation is a displacement,
+      not an endpoint. *)
+
+  val cast_ray_into :
+    World.t ->
+    ?filter:filter ->
+    origin:Vec2.t ->
+    translation:Vec2.t ->
+    Hits.buffer ->
+    copy_result
+  (** Collect all native hits and sort by fraction, then by shape token. An
+      initial overlap can have zero fraction and normal. [Need_capacity] leaves
+      the destination unchanged. Retry against the same unmodified world.
+      Successful queries replace the rows and metadata. *)
+
+  val overlap_aabb_into :
+    World.t ->
+    ?filter:filter ->
+    lower:Vec2.t ->
+    upper:Vec2.t ->
+    Overlaps.buffer ->
+    copy_result
+  (** Find candidates for an axis-aligned box in world coordinates. These are
+      not exact intersections. Sort candidates by shape token. Capacity and
+      metadata follow the rules of [cast_ray_into]. *)
+
+  val cast_shape_into :
+    World.t ->
+    ?filter:filter ->
+    ?angle:float ->
+    origin:Vec2.t ->
+    translation:Vec2.t ->
+    Geometry.t ->
+    Hits.buffer ->
+    copy_result
+  (** Cast validated geometry from [origin]. Rotate it by [angle] in radians
+      before the cast. It does not rotate as it moves. Sorting, capacity, and
+      metadata follow the rules of [cast_ray_into]. *)
+end
+
 module Transform_buffer : sig
   (** Copied current body transforms, not movement events. A manual transform
       change is visible without stepping the world. *)

@@ -43,6 +43,11 @@ enum call_result {
     WRONG_JOINT_KIND,
     INVALID_JOINT_SNAPSHOT,
     INVALID_JOINT_BUFFER,
+    INVALID_QUERY_CAST,
+    INVALID_QUERY_BOUNDS,
+    INVALID_QUERY_BUFFER,
+    INVALID_QUERY_RESULT,
+    QUERY_ALLOCATION_FAILED,
 };
 
 enum box2d_event_family {
@@ -58,6 +63,11 @@ enum box2d_event_family {
 
 typedef struct shape_entry shape_entry;
 
+typedef struct {
+    void*  storage;
+    size_t capacity;
+} box2d_query_storage;
+
 typedef struct world_control {
     intnat               owner; /* Immutable after allocation. */
     b2WorldId            id;    /* Native IDs and registries are accessed only under the gate. */
@@ -72,6 +82,8 @@ typedef struct world_control {
     box2d_event_snapshot next_events[EVENT_FAMILY_COUNT];
     void*                transform_storage;
     size_t               transform_capacity;
+    box2d_query_storage  query_hits;
+    box2d_query_storage  query_overlaps;
 } world_control;
 
 #define World_control(v) (*(world_control**)Data_custom_val(v))
@@ -93,4 +105,5 @@ void*            box2d_snapshot_resize(void* storage, size_t bytes);
 bool             box2d_movement_buffer_valid(value buffer);
 bool             box2d_contact_buffer_valid(value buffer, bool hit);
 bool             box2d_joint_event_buffer_valid(value buffer);
+bool             box2d_query_buffer_valid(value buffer, bool hits);
 enum call_result box2d_transform_buffer_status(value tokens, value buffer);

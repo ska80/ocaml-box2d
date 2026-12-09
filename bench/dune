@@ -1,3 +1,7 @@
 (executables
- (names contact_transfer joint_threshold_transfer transform_reads)
+ (names
+  contact_transfer
+  joint_threshold_transfer
+  query_casts
+  transform_reads)
  (libraries box2d unix))

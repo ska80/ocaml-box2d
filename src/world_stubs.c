@@ -45,6 +45,10 @@ static void clear_world_storage(world_control* world) {
     free(world->transform_storage);
     world->transform_storage  = NULL;
     world->transform_capacity = 0;
+    free(world->query_hits.storage);
+    free(world->query_overlaps.storage);
+    world->query_hits     = (box2d_query_storage){0};
+    world->query_overlaps = (box2d_query_storage){0};
 }
 
 int box2d_live_world_count(void) {
@@ -93,6 +97,8 @@ CAMLprim value ocaml_box2d_world_alloc(value owner) {
     }
     world->transform_storage  = NULL;
     world->transform_capacity = 0;
+    world->query_hits         = (box2d_query_storage){0};
+    world->query_overlaps     = (box2d_query_storage){0};
     World_control(handle)     = world;
     CAMLreturn(handle);
 }
