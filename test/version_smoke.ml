@@ -22,7 +22,14 @@ let check_version () =
             || Filter.category_bits (Shape.filter shape) <> Int64.min_int
             || Body.linear_damping body <> 0.25
             || Body.gravity_scale body <> 0.75
-          then failwith "Wrong body or shape properties");
+          then failwith "Wrong body or shape properties";
+          let module Movement = Event.Movement in
+          let movements = Movement.create ~capacity:1 in
+          if
+            Movement.copy_into world movements <> Copied 1
+            || Movement.step_sequence movements <> Some 1L
+            || (Movement.bodies movements).{0} <> Body.token body
+          then failwith "Wrong installed movement snapshot");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

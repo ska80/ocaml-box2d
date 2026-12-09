@@ -24,15 +24,28 @@ enum call_result {
     REGISTRY_ALLOCATION_FAILED,
     INVALID_GEOMETRY,
     INVALID_DENSITY_MASS,
+    STEP_SEQUENCE_LIMIT,
+    SNAPSHOT_ALLOCATION_FAILED,
+    INVALID_MOVEMENT_SNAPSHOT,
+    INVALID_MOVEMENT_BUFFER,
 };
 
+typedef struct {
+    void*  storage;
+    size_t capacity;
+    int    count;
+} box2d_movement_snapshot;
+
 typedef struct world_control {
-    intnat         owner; /* Immutable after allocation. */
-    b2WorldId      id;    /* Native IDs and registries are accessed only under the gate. */
-    bool           failed;
-    atomic_bool    live;
-    box2d_registry bodies;
-    box2d_registry shapes;
+    intnat                  owner; /* Immutable after allocation. */
+    b2WorldId               id;    /* Native IDs and registries are accessed only under the gate. */
+    bool                    failed;
+    atomic_bool             live;
+    box2d_registry          bodies;
+    box2d_registry          shapes;
+    int64_t                 step_sequence;
+    box2d_movement_snapshot movement;
+    box2d_movement_snapshot next_movement;
 } world_control;
 
 #define World_control(v) (*(world_control**)Data_custom_val(v))
@@ -41,3 +54,11 @@ typedef struct world_control {
 enum call_result box2d_world_status(const world_control* world, intnat owner);
 enum call_result box2d_world_validate_id(world_control* world);
 enum call_result box2d_registry_inconsistent(world_control* world);
+
+/* Capture while holding the gate. No OCaml values are needed. */
+enum call_result box2d_capture_movement(world_control* world);
+void             box2d_clear_movement(world_control* world);
+
+/* Kept out of the capture translation unit so the native test can wrap it. */
+void* box2d_snapshot_resize(void* storage, size_t bytes);
+bool  box2d_movement_buffer_valid(value buffer);

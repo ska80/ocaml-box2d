@@ -15,14 +15,16 @@
   body_shape_smoke
   geometry_smoke
   shape_properties_smoke
-  body_controls_smoke)
+  body_controls_smoke
+  movement_smoke)
  (modules
   version_smoke
   world_smoke
   body_shape_smoke
   geometry_smoke
   shape_properties_smoke
-  body_controls_smoke)
+  body_controls_smoke
+  movement_smoke)
  (libraries box2d)
  (modes native byte)
  (deps ../src/dllbox2d_stubs%{ext_dll})
@@ -37,6 +39,12 @@
  (modules runtime_smoke)
  (libraries box2d threads)
  (modes native)
+ (link_flags
+  (:standard
+   -cclib
+   -Wl,--wrap=box2d_snapshot_resize
+   -cclib
+   -Wl,--wrap=b2World_GetBodyEvents))
  (foreign_stubs
   (language c)
   (names runtime_smoke_stubs)
@@ -66,4 +74,5 @@
     (run ./geometry_smoke.exe)
     (run ./shape_properties_smoke.exe)
     (run ./body_controls_smoke.exe)
+    (run ./movement_smoke.exe)
     (run ./runtime_smoke.exe)))))

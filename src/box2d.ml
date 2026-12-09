@@ -6,6 +6,7 @@ type error_kind =
   | Invalid_native_state
   | Failed_world
   | Token_exhausted
+  | Step_sequence_exhausted
 
 type error = { operation : string; kind : error_kind; message : string }
 
@@ -149,6 +150,10 @@ module World = struct
     | Registry_allocation_failed
     | Invalid_geometry
     | Invalid_density_mass
+    | Step_sequence_limit
+    | Snapshot_allocation_failed
+    | Invalid_movement_snapshot
+    | Invalid_movement_buffer
     | Value of 'a
   [@@warning "-37"]
 
@@ -164,6 +169,9 @@ module World = struct
 
   external cleanup : native -> int -> unit call_result
     = "ocaml_box2d_world_cleanup"
+
+  external step_sequence_native : native -> int -> int64 call_result
+    = "ocaml_box2d_world_step_sequence"
 
   external step_native : native -> int -> float -> int -> unit call_result
     = "ocaml_box2d_world_step"
@@ -215,13 +223,22 @@ module World = struct
     | Closed_shape -> invalid operation "shape is closed"
     | Resource_creation_failed ->
         error operation Native_creation_failed "Box2D returned a null resource."
-    | Registry_allocation_failed -> raise Out_of_memory
+    | Registry_allocation_failed | Snapshot_allocation_failed ->
+        raise Out_of_memory
     | Invalid_geometry ->
         invalid operation
           "geometry, bounds, or mass properties are not valid for Box2D"
     | Invalid_density_mass ->
         invalid operation
           "density would make the shape or body mass properties invalid"
+    | Step_sequence_limit ->
+        error operation Step_sequence_exhausted
+          "No more step sequence numbers are available."
+    | Invalid_movement_snapshot ->
+        error operation Invalid_native_state
+          "Could not resolve a valid movement snapshot."
+    | Invalid_movement_buffer ->
+        invalid operation "invalid movement buffer columns or capacity"
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -265,6 +282,10 @@ module World = struct
     check_owner "World.equal" a;
     check_owner "World.equal" b;
     Int64.equal a.token b.token
+
+  let step_sequence world =
+    result_value "World.step_sequence"
+      (step_sequence_native world.native (domain_id ()))
 
   let step world ~dt ~substeps =
     check_result "World.step"
@@ -832,4 +853,117 @@ module Shape = struct
 
   let set_filter shape filter =
     World.check_result "Shape.set_filter" (call set_filter_native shape filter)
+end
+
+type copy_result = Copied of int | Need_capacity of int
+
+module Event = struct
+  module Movement = struct
+    open Bigarray
+
+    type token_column = (int64, int64_elt, c_layout) Array1.t
+
+    type float_column = (float, float32_elt, c_layout) Array1.t
+
+    type flag_column = (int32, int32_elt, c_layout) Array1.t
+
+    (* Field order matches movement_stubs.c. Metadata is private, writable
+       storage so a copy updates rows and metadata under the same gate. *)
+    type buffer = {
+      capacity : int;
+      bodies : token_column;
+      x : float_column;
+      y : float_column;
+      cosine : float_column;
+      sine : float_column;
+      fell_asleep : flag_column;
+      metadata : token_column;
+    }
+
+    type row = {
+      body_token : int64;
+      x : float;
+      y : float;
+      cosine : float;
+      sine : float;
+      fell_asleep : bool;
+    }
+
+    external count_native : World.native -> int -> int World.call_result
+      = "ocaml_box2d_movement_count"
+
+    external copy_native :
+      World.native -> int -> int64 -> buffer -> copy_result World.call_result
+      = "ocaml_box2d_movement_copy"
+
+    let create ~capacity =
+      let row_bytes = 8 + (4 * 4) + 4 in
+      if capacity < 0 || capacity > max_int / row_bytes then
+        invalid "Event.Movement.create"
+          "capacity is outside the supported range";
+      let metadata = Array1.create int64 c_layout 3 in
+      Array1.fill metadata 0L;
+      {
+        capacity;
+        bodies = Array1.create int64 c_layout capacity;
+        x = Array1.create float32 c_layout capacity;
+        y = Array1.create float32 c_layout capacity;
+        cosine = Array1.create float32 c_layout capacity;
+        sine = Array1.create float32 c_layout capacity;
+        fell_asleep = Array1.create int32 c_layout capacity;
+        metadata;
+      }
+
+    let capacity buffer = buffer.capacity
+
+    let length buffer = Int64.to_int buffer.metadata.{0}
+
+    let metadata buffer column =
+      let v = buffer.metadata.{column} in
+      if v = 0L then None else Some v
+
+    let world_token buffer = metadata buffer 1
+
+    let step_sequence buffer = metadata buffer 2
+
+    let bodies buffer = buffer.bodies
+
+    let x (buffer : buffer) = buffer.x
+
+    let y (buffer : buffer) = buffer.y
+
+    let cosine (buffer : buffer) = buffer.cosine
+
+    let sine (buffer : buffer) = buffer.sine
+
+    let fell_asleep (buffer : buffer) = buffer.fell_asleep
+
+    let count (world : World.t) =
+      World.result_value "Event.Movement.count"
+        (count_native world.native (domain_id ()))
+
+    let copy_into (world : World.t) buffer =
+      World.result_value "Event.Movement.copy_into"
+        (copy_native world.native (domain_id ()) world.token buffer)
+
+    let rows buffer =
+      Array.init (length buffer) (fun i ->
+          {
+            body_token = buffer.bodies.{i};
+            x = buffer.x.{i};
+            y = buffer.y.{i};
+            cosine = buffer.cosine.{i};
+            sine = buffer.sine.{i};
+            fell_asleep = buffer.fell_asleep.{i} <> 0l;
+          })
+
+    let read world =
+      let rec attempt capacity =
+        let buffer = create ~capacity in
+        match copy_into world buffer with
+        | Copied _ -> rows buffer
+        | Need_capacity needed -> attempt needed
+      in
+      attempt (count world)
+  end
 end

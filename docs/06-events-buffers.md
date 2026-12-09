@@ -86,8 +86,10 @@ module Event : sig
 end
 ```
 
-The final interface must expose typed column accessors and the world token. It must define the
-initial metadata for an empty buffer.
+The final interface must expose typed column accessors and the world token. A new buffer has zero
+valid rows and no world or step metadata. A successful copy records the source world even if the
+snapshot is empty. Before the first step, the copied step sequence is absent. A completed step with
+no events still has a sequence.
 
 ## Snapshot allocation failure
 

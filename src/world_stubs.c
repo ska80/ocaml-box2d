@@ -47,6 +47,7 @@ static void finalize_control(value handle) {
     world_control* world = World_control(handle);
     if (world != NULL) {
         clear_registries(world);
+        box2d_clear_movement(world);
         free(world);
     }
 }
@@ -75,6 +76,9 @@ CAMLprim value ocaml_box2d_world_alloc(value owner) {
     atomic_init(&world->live, false);
     world->bodies         = (box2d_registry){0};
     world->shapes         = (box2d_registry){0};
+    world->step_sequence  = 0;
+    world->movement       = (box2d_movement_snapshot){0};
+    world->next_movement  = (box2d_movement_snapshot){0};
     World_control(handle) = world;
     CAMLreturn(handle);
 }
@@ -130,6 +134,7 @@ static void close_world(world_control* world) {
 
     if (b2World_IsValid(world->id)) b2DestroyWorld(world->id);
     clear_registries(world);
+    box2d_clear_movement(world);
     world->id = b2_nullWorldId;
     atomic_store(&world->live, false);
     --live_worlds;
@@ -187,8 +192,25 @@ static enum call_result advance_world(world_control* world, intnat owner, double
         return WORLD_INVALID_DT;
     status = box2d_world_validate_id(world);
     if (status != WORLD_OK) return status;
+    if (world->step_sequence == INT64_MAX) return STEP_SEQUENCE_LIMIT;
     b2World_Step(world->id, dt, (int)substeps);
-    return WORLD_OK;
+    ++world->step_sequence;
+    status = box2d_capture_movement(world);
+    if (status != WORLD_OK) world->failed = true;
+    return status;
+}
+
+CAMLprim value ocaml_box2d_world_step_sequence(value handle, value owner) {
+    CAMLparam2(handle, owner);
+    CAMLlocal1(result);
+    if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
+    const world_control* world      = World_control(handle);
+    bool                 owns_world = world->owner == Long_val(owner);
+    int64_t              sequence   = owns_world ? world->step_sequence : 0;
+    box2d_gate_leave();
+    if (!owns_world) CAMLreturn(Val_int(WORLD_WRONG_DOMAIN));
+    result = caml_copy_int64(sequence);
+    CAMLreturn(caml_alloc_1(0, result));
 }
 
 CAMLprim value ocaml_box2d_world_step(value handle, value owner, value dt, value substeps) {

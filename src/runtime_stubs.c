@@ -1,4 +1,4 @@
-#include "native_stubs.h"
+#include "world_control.h"
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -15,4 +15,8 @@ void box2d_gate_enter_cleanup(void) {
 
 void box2d_gate_leave(void) {
     if (pthread_mutex_unlock(&gate) != 0) abort();
+}
+
+void* box2d_snapshot_resize(void* storage, size_t bytes) {
+    return realloc(storage, bytes);
 }

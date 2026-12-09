@@ -8,6 +8,7 @@ type error_kind =
   | Invalid_native_state
   | Failed_world
   | Token_exhausted
+  | Step_sequence_exhausted
 
 type error = { operation : string; kind : error_kind; message : string }
 
@@ -107,13 +108,19 @@ module World : sig
   (** Compare binding identities. Both handles must belong to the caller's
       domain. *)
 
+  val step_sequence : t -> int64
+  (** Count native advances, even if a later event capture failed. Starts at
+      zero. The owner domain can read this diagnostic on a failed or closed
+      world. *)
+
   val step : t -> dt:float -> substeps:int -> unit
-  (** Advance the world once. Start with [dt = 1. /. 60.] seconds and
-      [substeps = 4].
+  (** Advance the world once and capture movement events. Start with
+      [dt = 1. /. 60.] seconds and [substeps = 4].
 
       Raise [Invalid_argument] if the world is closed, another native call is
       active, [substeps] is outside 1 through 64, or the positive duration or
-      reciprocal substep rate does not fit in single precision. *)
+      reciprocal substep rate does not fit in single precision. If event capture
+      fails, the step still counts and the world must be destroyed. *)
 end
 
 module Body : sig
@@ -392,4 +399,78 @@ module Shape : sig
   (** Change the collision filter. A different filter destroys the existing
       contacts. Box2D creates contacts and updates sensor overlaps on the next
       step. The shape identity stays the same. *)
+end
+
+type copy_result = Copied of int | Need_capacity of int
+
+module Event : sig
+  module Movement : sig
+    (** Copied movement events from the last step. A manual transform change
+        does not add a movement event. The tokens can name bodies that have
+        since been destroyed. *)
+
+    type token_column =
+      (int64, Bigarray.int64_elt, Bigarray.c_layout) Bigarray.Array1.t
+
+    type float_column =
+      (float, Bigarray.float32_elt, Bigarray.c_layout) Bigarray.Array1.t
+
+    type flag_column =
+      (int32, Bigarray.int32_elt, Bigarray.c_layout) Bigarray.Array1.t
+
+    type buffer
+
+    type row = {
+      body_token : int64;
+      x : float;
+      y : float;
+      cosine : float;
+      sine : float;
+      fell_asleep : bool;
+    }
+
+    val create : capacity:int -> buffer
+    (** Allocate native-endian columns. A new buffer has length zero and no
+        metadata. *)
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+
+    val count : World.t -> int
+    (** Count movement events for the last step. Return zero before the first
+        step. *)
+
+    val copy_into : World.t -> buffer -> copy_result
+    (** Copy the complete snapshot in native order. If the buffer is too small,
+        return [Need_capacity] without changing columns or metadata. A
+        successful copy replaces the valid length and source metadata. The step
+        sequence is absent before the first step. *)
+
+    val bodies : buffer -> token_column
+    (** The columns belong to the caller, not Box2D. Use only indices below
+        [length]. The sleep flag uses 0 or 1. Do not access the buffer or its
+        columns while a copy uses it. *)
+
+    val x : buffer -> float_column
+
+    val y : buffer -> float_column
+
+    val cosine : buffer -> float_column
+
+    val sine : buffer -> float_column
+
+    val fell_asleep : buffer -> flag_column
+
+    val rows : buffer -> row array
+    (** Allocate one record per valid row. The result does not borrow the
+        buffer. *)
+
+    val read : World.t -> row array
+    (** Allocate a copy of the current rows in native order. *)
+  end
 end

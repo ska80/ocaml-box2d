@@ -16,6 +16,7 @@ module World : sig
   val with_world : config -> (t -> 'a) -> 'a
   val token : t -> int64
   val equal : t -> t -> bool
+  val step_sequence : t -> int64
   val step : t -> dt:float -> substeps:int -> unit
 end
 ```
@@ -30,8 +31,10 @@ cannot fit in single precision. These checks prevent a zero duration or an infin
 SIM-03. Each call to `World.step` advances time once. It calls `b2World_Step` once. The binding does
 not accumulate time, schedule frames or interpolate rendering.
 
-SIM-04. Capture the event snapshot before a successful step returns. Increment a per-world step
-sequence after native advancement. If event capture fails, mark the world failed.
+SIM-04. Capture the event snapshot before a successful step returns. The step sequence starts at
+zero and increments after native advancement, even if capture fails. The owner can read it for
+diagnostics on a failed or closed world. Reject sequence exhaustion before advancing. If event
+capture fails, mark the world failed.
 
 SIM-05. Document the recommended starting configuration of 60 Hz and four substeps. Do not treat it
 as a fixed API limitation.

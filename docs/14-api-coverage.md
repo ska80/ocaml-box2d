@@ -37,13 +37,13 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 
 ## M2: Events and bulk reads
 
-| Binding area | Tagged native entry points and types | Planned tests |
+| Binding area | Tagged native entry points and types | Status and tests |
 | --- | --- | --- |
-| Movement | `b2World_GetBodyEvents`, `b2BodyMoveEvent`. | `TEST-06`, `TEST-07`: order, sleep flag, copy boundaries. |
+| Movement | `b2World_GetBodyEvents`, `b2BodyMoveEvent`, `b2StoreBodyId`. | Implemented. [Movement tests](21-m2-movement.md) cover native order, sleep flags, copy boundaries, and capture failures. |
 | Contacts | `b2World_GetContactEvents`, `b2ContactBeginTouchEvent`, `b2ContactEndTouchEvent`, `b2ContactHitEvent`. | `TEST-06`, `TEST-07`: begin, end, hit, and destruction. |
 | Sensors | `b2World_GetSensorEvents`, `b2SensorBeginTouchEvent`, `b2SensorEndTouchEvent`. | `TEST-06`, `TEST-07`: begin, end, and destruction. |
 | Retained shape identity | `b2StoreShapeId` in [`id.h`][id], used privately. | `TEST-03`, `TEST-06`: ID reuse and destruction. |
-| Reusable buffers | Copied event fields and batched `b2Body_GetTransform` results. No borrowed storage. | `TEST-06`, `TEST-07`, `TEST-12`: compare scalar and bulk results and exercise failures. |
+| Reusable buffers | Copied event fields and batched `b2Body_GetTransform` results. No borrowed storage. | Movement columns are implemented and tested. The remaining event buffers and batched transform reads are planned. |
 
 ## M3: Joints, queries and debug data
 

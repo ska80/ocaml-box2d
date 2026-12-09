@@ -8,6 +8,19 @@ external live_worlds : unit -> int = "ocaml_box2d_test_live_worlds"
 
 external max_worlds : unit -> int = "ocaml_box2d_test_max_worlds"
 
+external fail_snapshot_resize : unit -> unit
+  = "ocaml_box2d_test_fail_snapshot_resize"
+
+external snapshot_resizes : unit -> int = "ocaml_box2d_test_snapshot_resizes"
+
+external invalidate_movement : unit -> unit
+  = "ocaml_box2d_test_invalidate_movement"
+
+external movement_buffer_valid : 'a -> bool
+  = "ocaml_box2d_test_movement_buffer_valid"
+
+module Movement = Event.Movement
+
 exception Stop
 
 let config = World.config ()
@@ -41,6 +54,9 @@ let test_gate () =
           expect_busy "World.create" (fun () -> World.create config);
           expect_busy "World.create" (fun () -> World.with_world config ignore);
           expect_busy "World.step" (fun () -> step world);
+          expect_busy "Event.Movement.count" (fun () -> Movement.count world);
+          expect_busy "Event.Movement.copy_into" (fun () ->
+              Movement.copy_into world (Movement.create ~capacity:0));
           expect_busy "World.destroy" (fun () -> World.destroy world);
           expect_busy "Body.destroy" (fun () -> Body.destroy body);
           expect_busy "Body.position" (fun () -> Body.position body);
@@ -149,10 +165,129 @@ let test_creation_failure () =
       expect_count limit);
   expect_count 0
 
+let test_invalid_buffer_layout () =
+  let open Bigarray in
+  let buffer = Movement.create ~capacity:2 in
+  let metadata = Array1.create int64 c_layout 3 in
+  let mock capacity x metadata =
+    ( capacity,
+      Movement.bodies buffer,
+      x,
+      Movement.y buffer,
+      Movement.cosine buffer,
+      Movement.sine buffer,
+      Movement.fell_asleep buffer,
+      metadata )
+  in
+  if not (movement_buffer_valid buffer) then
+    failwith "Rejected a valid movement buffer";
+  let reject tag buffer =
+    if movement_buffer_valid buffer then
+      failwith ("Accepted invalid movement buffer: " ^ tag)
+  in
+  reject "layout" (mock 2 (Array1.create float32 fortran_layout 2) metadata);
+  reject "kind" (mock 2 (Array1.create float64 c_layout 2) metadata);
+  reject "dimension" (mock 2 (Array2.create float32 c_layout 2 1) metadata);
+  reject "length" (mock 2 (Array1.create float32 c_layout 1) metadata);
+  reject "overflow" (mock max_int (Movement.x buffer) metadata);
+  reject "metadata"
+    (mock 2 (Movement.x buffer) (Array1.create int64 c_layout 2))
+
+let test_snapshot_reuse () =
+  World.with_world config (fun world ->
+      let body = Body.create world (Body.config ~kind:Dynamic ()) in
+      ignore
+        (Shape.create body (Shape.config ())
+           (Geometry.circle ~center:Vec2.zero ~radius:0.5));
+      let before = snapshot_resizes () in
+      step world;
+      step world;
+      let warmed = snapshot_resizes () in
+      if warmed - before <> 2 then
+        failwith "Expected two snapshot storage allocations";
+      for _ = 1 to 20 do
+        step world
+      done;
+      if snapshot_resizes () <> warmed then
+        failwith "Steady movement capture reallocated storage");
+  expect_count 0
+
+let test_snapshot_failure () =
+  let world =
+    World.with_world config (fun world ->
+        let body = Body.create world (Body.config ~kind:Dynamic ()) in
+        ignore
+          (Shape.create body (Shape.config ())
+             (Geometry.circle ~center:Vec2.zero ~radius:0.5));
+        step world;
+        let buffer = Movement.create ~capacity:1 in
+        if Movement.copy_into world buffer <> Copied 1 then
+          failwith "Missing movement before fault";
+        let old = Movement.rows buffer in
+        fail_snapshot_resize ();
+        (match step world with
+        | exception Out_of_memory -> ()
+        | _ -> failwith "Expected allocation failure during movement capture");
+        if World.step_sequence world <> 2L then
+          failwith "Failed capture lost its advancement sequence";
+        let rejected action =
+          match action () with
+          | exception Error { kind = Failed_world; _ } -> ()
+          | _ -> failwith "A failed world still allows simulation access"
+        in
+        rejected (fun () -> step world);
+        rejected (fun () -> Body.position body);
+        rejected (fun () -> Movement.count world);
+        rejected (fun () -> Movement.copy_into world buffer);
+        if
+          Movement.rows buffer <> old
+          || Movement.step_sequence buffer <> Some 1L
+        then failwith "Failed capture changed the caller's earlier copy";
+        world)
+  in
+  if World.step_sequence world <> 2L then
+    failwith "Closing a failed world changed its sequence";
+  expect_count 0
+
+let test_snapshot_identity_failure () =
+  World.with_world config (fun world ->
+      for i = 0 to 1 do
+        let position = Vec2.v (10. *. float i) 0. in
+        let body = Body.create world (Body.config ~kind:Dynamic ~position ()) in
+        ignore
+          (Shape.create body (Shape.config ())
+             (Geometry.circle ~center:Vec2.zero ~radius:0.5))
+      done;
+      step world;
+      let buffer = Movement.create ~capacity:2 in
+      if Movement.copy_into world buffer <> Copied 2 then
+        failwith "Missing movement before ID fault";
+      let original = Movement.rows buffer in
+      invalidate_movement ();
+      (match step world with
+      | exception
+          Error { kind = Invalid_native_state; operation = "World.step"; _ } ->
+          ()
+      | _ -> failwith "Movement capture accepted an unknown native identity");
+      if World.step_sequence world <> 2L then
+        failwith "ID fault lost the native step";
+      (match Movement.read world with
+      | exception Error { kind = Failed_world; _ } -> ()
+      | _ -> failwith "Read a partly captured snapshot");
+      if
+        Movement.rows buffer <> original
+        || Movement.step_sequence buffer <> Some 1L
+      then failwith "ID fault changed an earlier copy");
+  expect_count 0
+
 let () =
   test_gate ();
   test_scope ();
   test_contended_cleanup ();
   test_creation_failure ();
+  test_invalid_buffer_layout ();
+  test_snapshot_reuse ();
+  test_snapshot_failure ();
+  test_snapshot_identity_failure ();
   Gc.full_major ();
   print_endline "World gate and cleanup tests passed"

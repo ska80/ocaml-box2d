@@ -60,6 +60,6 @@ copying.
 
 ## Exit scope
 
-The M1 exit checks pass on the reference host. Hosted CI has not run on this change. Event capture,
-retained shape identities, and allocation-failure regression tests are next in M2. Full replay and
-benchmark qualification remain in M4.
+The M1 exit checks pass on the reference host. Hosted CI has not run on this change. The next slice
+covers [movement snapshots and capture failures](21-m2-movement.md). Full replay and benchmark
+qualification remain in M4.

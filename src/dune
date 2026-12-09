@@ -13,6 +13,7 @@
   (language c)
   (names
    body_stubs
+   movement_stubs
    registry
    runtime_stubs
    shape_geometry
