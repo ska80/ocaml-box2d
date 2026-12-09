@@ -25,15 +25,19 @@ and segments. A convex polygon has no inward corners.
 
 GEOM-02. Use the native public hull and geometry constructors. Reject degenerate input, unsupported
 vertex counts, nonpositive radii and invalid dimensions. Use the native limits from the tagged
-headers. For circles, reject geometry or density that gives nonfinite native bounds or mass
-properties. If density is positive, both mass and rotational inertia, and their reciprocals, must
-fit in single precision before creating a native shape.
+headers. On attachment, reject geometry or density that can overflow bounds or the native mass
+calculation. For solid shapes with positive density, mass, inertia, and their reciprocals must fit
+in single precision.
 
-GEOM-03. A box uses half extents. A circle uses a local center and radius. A capsule uses two local
-endpoints and a radius. Document the permitted segment body types and collision limitations.
+GEOM-03. A box is centered at the body-local origin and uses half extents. A circle uses a local
+center and radius. A capsule uses two local endpoints and a radius. Capsule and segment endpoints
+must be more than 0.005 m apart after conversion to single precision. A segment has two-sided
+collision and no mass. It can attach to any body type but does not collide with another segment.
 
-GEOM-04. Reject invalid polygons instead of silently replacing them with a different shape. If a
-convex hull constructor accepts unordered points, document that separate operation and its output.
+GEOM-04. `Geometry.convex_polygon` copies vertices in counterclockwise boundary order. Require
+strict convexity after conversion to single precision. On attachment, verify that Box2D's hull
+retains the same vertices in the same cyclic order. Reject welding or removal instead of using a
+different polygon. If a later hull builder accepts unordered points, document it separately.
 
 GEOM-05. Keep world coordinates separate from body-local geometry. The API must not convert pixels,
 tile coordinates or camera coordinates.

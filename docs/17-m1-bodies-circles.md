@@ -51,7 +51,7 @@ check of the new stubs with warnings treated as errors.
 
 ## Remaining work
 
-Other shape types, editable materials and filters, and the remaining body controls are still part of
-M1. No performance benchmark or allocation-failure injection ran in this slice. Native ID rollover
-and failed-world recovery have not been forced. M2 adds event snapshots and retains removed shape
-identities for end events.
+The [next geometry slice](18-m1-geometry.md) adds the other shape types. Editable materials and
+filters and the remaining body controls are still part of M1. No performance benchmark or
+allocation-failure injection ran in this slice. Native ID rollover and failed-world recovery have
+not been forced. M2 adds event snapshots and retains removed shape identities for end events.

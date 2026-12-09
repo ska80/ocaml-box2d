@@ -187,6 +187,30 @@ module Geometry : sig
   val circle : center:Vec2.t -> radius:float -> t
   (** Use a body-local center and positive radius in meters. The radius must
       stay positive in single precision. *)
+
+  val capsule : center1:Vec2.t -> center2:Vec2.t -> radius:float -> t
+  (** The semicircle centers are body-local and must be more than 0.005 m apart
+      after conversion to single precision. The radius must stay positive in
+      single precision. *)
+
+  val box : half_width:float -> half_height:float -> t
+  (** An axis-aligned box centered at the body-local origin. Both half extents
+      must be positive in single precision, and the area must be large enough
+      for Box2D. *)
+
+  val max_polygon_vertices : int
+  (** The maximum vertex count in the pinned Box2D headers. *)
+
+  val convex_polygon : Vec2.t array -> t
+  (** Copy 3 through [max_polygon_vertices] body-local vertices in
+      counterclockwise boundary order. The vertices must remain strictly convex
+      in single precision. Attachment can reject a polygon if the native hull
+      would merge or remove a vertex. *)
+
+  val segment : point1:Vec2.t -> point2:Vec2.t -> t
+  (** A two-sided segment with body-local endpoints more than 0.005 m apart in
+      single precision. It can attach to any body type. It has no mass and does
+      not collide with another segment. *)
 end
 
 module Shape : sig
@@ -210,8 +234,9 @@ module Shape : sig
       Event flags do not expose events until event capture is available. *)
 
   val create : Body.t -> config -> Geometry.t -> t
-  (** Attach a shape and update the body's mass. Reject a circle if its bounds
-      or mass properties exceed the native numeric range. *)
+  (** Attach a shape and update the body's mass. Reject invalid native geometry,
+      bounds, or mass properties with [Invalid_argument], without attaching a
+      shape. *)
 
   val destroy : t -> unit
   (** Remove this shape and update the body's mass. Repeating the call on the

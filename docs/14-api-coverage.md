@@ -21,8 +21,8 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 | --- | --- | --- |
 | `Vec2`, `Transform` | `b2Vec2`, `b2Rot`, and `b2WorldTransform` in [`math_types.h`][math]. | Implemented. [Value tests](16-m1-worlds.md) and [body tests](17-m1-bodies-circles.md) cover finite inputs and rotation. |
 | Circle | `b2Circle`, `b2ComputeCircleBounds`, `b2ComputeCircleMass` in [`collision.h`][collision], and `b2CreateCircleShape`. | Implemented. [Body and circle tests](17-m1-bodies-circles.md) cover dimensions, overflow, and contact response. |
-| Capsule and segment | `b2Capsule`, `b2Segment` in [`collision.h`][collision], `b2CreateCapsuleShape`, and `b2CreateSegmentShape`. | Planned. `TEST-01`, `TEST-05`: validate dimensions and body type. |
-| Box and convex polygon | `b2MakeBox`, `b2ComputeHull`, `b2ValidateHull`, `b2MakePolygon`, `B2_MAX_POLYGON_VERTICES` in [`collision.h`][collision]. Attach with `b2CreatePolygonShape`. | `TEST-01`, `TEST-05`: reject degenerate or invalid geometry. |
+| Capsule and segment | `b2Capsule`, `b2Segment` in [`collision.h`][collision], `b2CreateCapsuleShape`, and `b2CreateSegmentShape`. | Implemented. [Geometry tests](18-m1-geometry.md) cover short edges, capsule mass, segment attachment, and contact. |
+| Box and convex polygon | `b2MakeBox`, `b2ComputeHull`, `b2ValidateHull`, `b2MakePolygon`, `B2_MAX_POLYGON_VERTICES` in [`collision.h`][collision]. Attach with `b2CreatePolygonShape`. | Implemented. Tests cover mass, overflow, invalid boundaries, and native hull simplification. |
 | `Filter`, `Material` | `b2DefaultFilter`, `b2DefaultSurfaceMaterial` in [`types.h`][types]. `b2Shape_GetFilter`, `b2Shape_SetFilter`, `b2Shape_GetSurfaceMaterial`, `b2Shape_SetSurfaceMaterial`. | `TEST-01`, `TEST-05`: preserve 64 bits and test collision filtering. |
 | World lifetime and stepping | `b2DefaultWorldDef`, `b2CreateWorld`, `b2DestroyWorld`, `b2World_IsValid`, `b2World_Step`. Domain ownership and tokens belong to the binding. | Implemented. [Lifecycle and gate tests](16-m1-worlds.md) cover empty worlds. [Body tests](17-m1-bodies-circles.md) cover stepping with registered resources. |
 | World configuration | `b2WorldDef` fields `gravity`, `enableSleep`, `enableContinuous`, and `workerCount`. `B2_MAX_WORKERS` in [`constants.h`][constants]. | Implemented. Worker bounds, gravity, and circle motion are tested. Continuous collision qualification remains pending. |
@@ -32,7 +32,7 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 | Body motion configuration | Linear and angular damping accessors, `b2Body_SetGravityScale`, `b2Body_SetMotionLocks`, `b2Body_SetBullet`. | `TEST-01`, `TEST-05`: inputs and controlled motion. |
 | Body awake and enabled state | `b2Body_IsAwake`, `b2Body_SetAwake`, `b2Body_EnableSleeping`, `b2Body_IsEnabled`, `b2Body_Enable`, `b2Body_Disable`. | `TEST-05`: sleeping and disabled bodies. |
 | Body mass and inertia | `b2Body_GetMass`, `b2Body_GetRotationalInertia`, `b2Body_UpdateMassFromShapes`. | Implemented. Tests compare mass before and after circle changes. |
-| Shape lifetime and sensor setup | `b2DefaultShapeDef`, `b2DestroyShape`, `b2Shape_IsValid`, `b2Shape_GetBody`, `b2StoreShapeId`. | Implemented for circles. Tests cover individual destruction, cascade, lookup, and absence of sensor collision response. |
+| Shape lifetime and sensor setup | `b2DefaultShapeDef`, `b2DestroyShape`, `b2Shape_IsValid`, `b2Shape_GetBody`, `b2StoreShapeId`. | Implemented. [Body and circle tests](17-m1-bodies-circles.md) cover individual destruction, cascade, lookup, and absence of sensor collision response. Other shapes use the same registry. |
 | Shape density and event configuration | `b2Shape_GetDensity`, `b2ShapeDef` flags `enableContactEvents`, `enableHitEvents`, `enableSensorEvents`. | Creation and density reads are implemented. `b2Shape_SetDensity` and event capture are pending. |
 
 ## M2: Events and bulk reads

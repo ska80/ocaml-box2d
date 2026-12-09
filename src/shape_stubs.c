@@ -1,4 +1,5 @@
 #include "resource_control.h"
+#include "shape_geometry.h"
 
 #include <caml/alloc.h>
 #include <caml/memory.h>
@@ -44,28 +45,16 @@ void box2d_forget_shape(world_control* world, shape_entry* entry) {
     free(entry);
 }
 
-static bool valid_circle(b2BodyId id, const b2Circle* circle, float density, b2MassData* mass) {
-    float radius_squared = circle->radius * circle->radius;
-    if (!(radius_squared > 0.0f) || !isfinite(radius_squared) ||
-        !isfinite(b2LengthSquared(circle->center)))
-        return false;
-    b2AABB bounds = b2ComputeCircleBounds(circle, b2Body_GetTransform(id));
-    if (!b2IsValidAABB(bounds)) return false;
-    *mass = b2ComputeCircleMass(circle, density);
-    if (!isfinite(mass->mass) || !isfinite(mass->rotationalInertia)) return false;
-    if (density == 0.0f) return true;
-    return mass->mass > 0.0f && mass->rotationalInertia > 0.0f && 1.0 / mass->mass <= FLT_MAX &&
-           1.0 / mass->rotationalInertia <= FLT_MAX;
-}
-
-/* Bound the terms used when Box2D combines circle masses. Absolute moments
+/* Bound the terms used when Box2D combines shape masses. Absolute moments
    and a bound on the distance between centers also cover later removals. */
 static bool mass_fits(const body_entry* body, b2MassData incoming) {
+    if (incoming.mass == 0.0f) return true;
     double mass    = incoming.mass;
     double inertia = incoming.rotationalInertia;
     double min_x = incoming.center.x, max_x = min_x;
     double min_y = incoming.center.y, max_y = min_y;
     for (const shape_entry* shape = body->first_shape; shape != NULL; shape = shape->next) {
+        if (shape->mass.mass == 0.0f) continue;
         mass += shape->mass.mass;
         inertia += shape->mass.rotationalInertia;
         min_x = fmin(min_x, shape->mass.center.x);
@@ -80,22 +69,17 @@ static bool mass_fits(const body_entry* body, b2MassData incoming) {
            inertia + mass * distance_squared <= FLT_MAX;
 }
 
-static enum call_result open_circle(world_control* world, intnat owner, uint64_t body_token,
-                                    uint64_t shape_token, value args) {
+static enum call_result open_shape(world_control* world, intnat owner, uint64_t body_token,
+                                   uint64_t shape_token, value args) {
     enum call_result status = box2d_world_status(world, owner);
     if (status != WORLD_OK) return status;
     body_entry* body = NULL;
     status           = box2d_body_entry(world, body_token, &body);
     if (status != WORLD_OK) return status;
 
-    value    config   = Field(args, 0);
-    value    geometry = Field(args, 1);
-    b2Circle circle   = {
-          .center = {(float)Double_val(Field(geometry, 0)), (float)Double_val(Field(geometry, 1))},
-          .radius = (float)Double_val(Field(geometry, 2))
-    };
-    b2ShapeDef def = b2DefaultShapeDef();
-    value      opt = Field(config, SHAPE_DENSITY);
+    value      config = Field(args, 0);
+    b2ShapeDef def    = b2DefaultShapeDef();
+    value      opt    = Field(config, SHAPE_DENSITY);
     if (Is_block(opt)) def.density = (float)Double_val(Field(opt, 0));
     opt = Field(config, SHAPE_SENSOR);
     if (Is_block(opt)) def.isSensor = Bool_val(Field(opt, 0));
@@ -106,14 +90,18 @@ static enum call_result open_circle(world_control* world, intnat owner, uint64_t
     opt = Field(config, SHAPE_HIT);
     if (Is_block(opt)) def.enableHitEvents = Bool_val(Field(opt, 0));
 
-    b2BodyId   body_id = b2LoadBodyId(body->identity.native_id);
-    b2MassData mass;
-    if (!valid_circle(body_id, &circle, def.density, &mass) || !mass_fits(body, mass))
-        return INVALID_CIRCLE;
+    b2BodyId         body_id   = b2LoadBodyId(body->identity.native_id);
+    b2WorldTransform transform = b2Body_GetTransform(body_id);
+    if (!b2IsValidWorldTransform(transform)) return box2d_registry_inconsistent(world);
+    box2d_geometry geometry;
+    b2MassData     mass;
+    if (!box2d_prepare_geometry(Field(args, 1), transform, def.density, &geometry, &mass) ||
+        !mass_fits(body, mass))
+        return INVALID_GEOMETRY;
     if (!box2d_registry_reserve(&world->shapes)) return REGISTRY_ALLOCATION_FAILED;
     shape_entry* entry = malloc(sizeof(*entry));
     if (entry == NULL) return REGISTRY_ALLOCATION_FAILED;
-    b2ShapeId id = b2CreateCircleShape(body_id, &def, &circle);
+    b2ShapeId id = box2d_attach_geometry(body_id, &def, &geometry);
     if (B2_IS_NULL(id)) {
         free(entry);
         return RESOURCE_CREATION_FAILED;
@@ -133,13 +121,13 @@ static enum call_result open_circle(world_control* world, intnat owner, uint64_t
     return WORLD_OK;
 }
 
-CAMLprim value ocaml_box2d_shape_create_circle(value handle, value owner, value body, value shape,
-                                               value args) {
+CAMLprim value ocaml_box2d_shape_create(value handle, value owner, value body, value shape,
+                                        value args) {
     CAMLparam5(handle, owner, body, shape, args);
     if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
     enum call_result status =
-        open_circle(World_control(handle), Long_val(owner), (uint64_t)Int64_val(body),
-                    (uint64_t)Int64_val(shape), args);
+        open_shape(World_control(handle), Long_val(owner), (uint64_t)Int64_val(body),
+                   (uint64_t)Int64_val(shape), args);
     box2d_gate_leave();
     CAMLreturn(Val_int(status));
 }

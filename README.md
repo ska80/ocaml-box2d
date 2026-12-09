@@ -7,13 +7,13 @@ The library is independent of SDL and Lamplane. It supports games, tools and hea
 
 ## Status
 
-You can create worlds, bodies, and circle shapes. The binding also provides vectors and transforms.
-M1 is still in progress. See the [body and circle tests](docs/17-m1-bodies-circles.md). There is no
-opam release yet.
+You can create worlds and bodies with circles, capsules, boxes, convex polygons, and segments.  M1
+is still in progress. See the [geometry tests](docs/18-m1-geometry.md). There is no opam release
+yet.
 
 ## Planned features
 
-- More shape types, materials, filters, and body controls.
+- Materials, filters, and more body controls.
 - Contact, sensor and movement events with reusable buffers.
 - Spatial queries, joints and debug geometry.
 - Deterministic simulation tests and native C performance comparisons.
@@ -122,6 +122,12 @@ circle from 10 meters and reports its position and velocity after one second.
 
 ```sh
 dune exec examples/falling_body.exe
+```
+
+The [box example](examples/box_on_segment.ml) drops a box onto a segment floor.
+
+```sh
+dune exec examples/box_on_segment.exe
 ```
 
 ## Resource rules

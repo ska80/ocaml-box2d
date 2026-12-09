@@ -147,7 +147,7 @@ module World = struct
     | Missing
     | Resource_creation_failed
     | Registry_allocation_failed
-    | Invalid_circle
+    | Invalid_geometry
     | Value of 'a
   [@@warning "-37"]
 
@@ -215,9 +215,9 @@ module World = struct
     | Resource_creation_failed ->
         error operation Native_creation_failed "Box2D returned a null resource."
     | Registry_allocation_failed -> raise Out_of_memory
-    | Invalid_circle ->
+    | Invalid_geometry ->
         invalid operation
-          "circle bounds or mass properties do not fit in single precision"
+          "geometry, bounds, or mass properties are not valid for Box2D"
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -428,15 +428,86 @@ module Body = struct
 end
 
 module Geometry = struct
-  type t = Circle of (float * float * float)
+  type point = float * float
+
+  (* The tags and payloads match the private C interface in shape_geometry.c. *)
+  type t =
+    | Circle of (point * float)
+    | Capsule of (point * point * float)
+    | Box of (float * float)
+    | Polygon of point array
+    | Segment of (point * point)
+
+  external polygon_limit : unit -> int = "ocaml_box2d_max_polygon_vertices"
+
+  let max_polygon_vertices = polygon_limit ()
+
+  let point v = (single (Vec2.x v), single (Vec2.y v))
+
+  let round operation name x =
+    check_single operation name x;
+    single x
+
+  let positive operation name x =
+    let x = round operation name x in
+    if x <= 0. then
+      invalid operation (name ^ " must stay positive in single precision");
+    x
 
   let circle ~center ~radius =
-    let operation = "Geometry.circle" in
-    check_single operation "radius" radius;
-    if radius <= 0. || single radius <= 0. then
-      invalid operation "radius must stay positive in single precision";
-    let x, y = vec_pair center in
-    Circle (x, y, radius)
+    Circle (point center, positive "Geometry.circle" "radius" radius)
+
+  let endpoints operation a b =
+    let ((ax, ay) as a) = point a and ((bx, by) as b) = point b in
+    let round x = round operation "endpoint distance" x in
+    let dx = round (bx -. ax) and dy = round (by -. ay) in
+    let length_squared = round (round (dx *. dx) +. round (dy *. dy)) in
+    let slop = single 0.005 in
+    if length_squared <= single (slop *. slop) then
+      invalid operation
+        "endpoints must be more than 0.005 m apart in single precision";
+    (a, b)
+
+  let capsule ~center1 ~center2 ~radius =
+    let operation = "Geometry.capsule" in
+    let a, b = endpoints operation center1 center2 in
+    Capsule (a, b, positive operation "radius" radius)
+
+  let box ~half_width ~half_height =
+    let operation = "Geometry.box" in
+    let width = positive operation "half width" half_width in
+    let height = positive operation "half height" half_height in
+    let area = round operation "box area" (4. *. width *. height) in
+    if area <= Int32.float_of_bits 0x34000000l then
+      invalid operation "box area is too small for Box2D";
+    Box (width, height)
+
+  let convex_polygon vertices =
+    let operation = "Geometry.convex_polygon" in
+    let count = Array.length vertices in
+    if count < 3 || count > max_polygon_vertices then
+      invalid operation
+        (Printf.sprintf "expected 3 to %d vertices" max_polygon_vertices);
+    let points = Array.map point vertices in
+    (* Test every other point, not only the next turn. This rejects crossings
+       even if all consecutive turns have the same sign. *)
+    for i = 0 to count - 1 do
+      let j = (i + 1) mod count in
+      let ax, ay = points.(i) and bx, by = points.(j) in
+      let dx = bx -. ax and dy = by -. ay in
+      for k = 0 to count - 1 do
+        if k <> i && k <> j then
+          let px, py = points.(k) in
+          if (dx *. (py -. ay)) -. (dy *. (px -. ax)) <= 0. then
+            invalid operation
+              "vertices must form a strictly convex counterclockwise boundary"
+      done
+    done;
+    Polygon points
+
+  let segment ~point1 ~point2 =
+    let a, b = endpoints "Geometry.segment" point1 point2 in
+    Segment (a, b)
 end
 
 module Shape = struct
@@ -450,13 +521,13 @@ module Shape = struct
     hit_events : bool option;
   }
 
-  external create_circle_native :
+  external create_native :
     World.native ->
     int ->
     int64 ->
     int64 ->
-    config * (float * float * float) ->
-    unit World.call_result = "ocaml_box2d_shape_create_circle"
+    config * Geometry.t ->
+    unit World.call_result = "ocaml_box2d_shape_create"
 
   external destroy_native :
     World.native -> int -> int64 -> unit World.call_result
@@ -489,13 +560,9 @@ module Shape = struct
   let create (body : Body.t) config geometry =
     let operation = "Shape.create" in
     let shape = { world = body.world; token = reserve_token operation } in
-    let status =
-      match geometry with
-      | Geometry.Circle circle ->
-          create_circle_native body.world.native (domain_id ()) body.token
-            shape.token (config, circle)
-    in
-    World.check_result operation status;
+    World.check_result operation
+      (create_native body.world.native (domain_id ()) body.token shape.token
+         (config, geometry));
     shape
 
   let destroy shape =

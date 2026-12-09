@@ -15,6 +15,7 @@
    body_stubs
    registry
    runtime_stubs
+   shape_geometry
    shape_stubs
    version_stubs
    world_stubs)
@@ -22,6 +23,7 @@
    (:standard
     (:include ../config/c_flags.sexp)
     -std=c17
+    -ffp-contract=off
     -Wall
     -Wextra
     -Wpedantic)))
