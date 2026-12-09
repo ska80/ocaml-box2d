@@ -148,6 +148,7 @@ module World = struct
     | Resource_creation_failed
     | Registry_allocation_failed
     | Invalid_geometry
+    | Invalid_density_mass
     | Value of 'a
   [@@warning "-37"]
 
@@ -218,6 +219,9 @@ module World = struct
     | Invalid_geometry ->
         invalid operation
           "geometry, bounds, or mass properties are not valid for Box2D"
+    | Invalid_density_mass ->
+        invalid operation
+          "density would make the shape or body mass properties invalid"
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -270,6 +274,14 @@ end
 let vec_pair v = (Vec2.x v, Vec2.y v)
 
 let single x = Int32.float_of_bits (Int32.bits_of_float x)
+
+let nonnegative_single operation name x =
+  check_single operation name x;
+  let rounded = single x in
+  if x < 0. || (x > 0. && rounded = 0.) then
+    invalid operation
+      (name ^ " must be nonnegative and must not round to zero when positive");
+  rounded
 
 module Body = struct
   type t = { world : World.t; token : int64 }
@@ -510,6 +522,43 @@ module Geometry = struct
     Segment (a, b)
 end
 
+module Material = struct
+  (* Keep this tuple in sync with the surface fields in shape_stubs.c. *)
+  type t = float * float
+
+  let friction_limit = sqrt max_single
+
+  let v ?(friction = 0.6) ?(restitution = 0.) () =
+    let operation = "Material.v" in
+    let rounded_friction = nonnegative_single operation "friction" friction in
+    if friction > friction_limit || rounded_friction > friction_limit then
+      invalid operation "friction is too large for Box2D's coefficient mixing";
+    let restitution = nonnegative_single operation "restitution" restitution in
+    (rounded_friction, restitution)
+
+  let default = v ()
+
+  let friction (friction, _) = friction
+
+  let restitution (_, restitution) = restitution
+end
+
+module Filter = struct
+  (* Keep this tuple in sync with the filter fields in shape_stubs.c. *)
+  type t = int64 * int64 * int32
+
+  let v ?(category_bits = 1L) ?(mask_bits = -1L) ?(group_index = 0l) () =
+    (category_bits, mask_bits, group_index)
+
+  let default = v ()
+
+  let category_bits (bits, _, _) = bits
+
+  let mask_bits (_, bits, _) = bits
+
+  let group_index (_, _, index) = index
+end
+
 module Shape = struct
   type t = { world : World.t; token : int64 }
 
@@ -519,6 +568,8 @@ module Shape = struct
     contact_events : bool option;
     sensor_events : bool option;
     hit_events : bool option;
+    material : Material.t option;
+    filter : Filter.t option;
   }
 
   external create_native :
@@ -543,17 +594,40 @@ module Shape = struct
     World.native -> int -> int64 -> float World.call_result
     = "ocaml_box2d_shape_density"
 
-  let config ?density ?sensor ?contact_events ?sensor_events ?hit_events () =
-    Option.iter
-      (fun density ->
-        let operation = "Shape.config" in
-        check_single operation "density" density;
-        if density < 0. || (density > 0. && single density <= 0.) then
-          invalid operation
-            "density must be nonnegative and must not round to zero when \
-             positive")
+  external set_density_native :
+    World.native -> int -> int64 -> float -> unit World.call_result
+    = "ocaml_box2d_shape_set_density"
+
+  external material_native :
+    World.native -> int -> int64 -> Material.t World.call_result
+    = "ocaml_box2d_shape_material"
+
+  external set_material_native :
+    World.native -> int -> int64 -> Material.t -> unit World.call_result
+    = "ocaml_box2d_shape_set_material"
+
+  external filter_native :
+    World.native -> int -> int64 -> Filter.t World.call_result
+    = "ocaml_box2d_shape_filter"
+
+  external set_filter_native :
+    World.native -> int -> int64 -> Filter.t -> unit World.call_result
+    = "ocaml_box2d_shape_set_filter"
+
+  let config ?density ?material ?filter ?sensor ?contact_events ?sensor_events
+      ?hit_events () =
+    let density =
+      Option.map (nonnegative_single "Shape.config" "density") density
+    in
+    {
       density;
-    { density; sensor; contact_events; sensor_events; hit_events }
+      sensor;
+      contact_events;
+      sensor_events;
+      hit_events;
+      material;
+      filter;
+    }
 
   let call f shape = f shape.world.native (domain_id ()) shape.token
 
@@ -588,4 +662,22 @@ module Shape = struct
 
   let density shape =
     World.result_value "Shape.density" (call density_native shape)
+
+  let set_density shape density =
+    let operation = "Shape.set_density" in
+    let density = nonnegative_single operation "density" density in
+    World.check_result operation (call set_density_native shape density)
+
+  let material shape =
+    World.result_value "Shape.material" (call material_native shape)
+
+  let set_material shape material =
+    World.check_result "Shape.set_material"
+      (call set_material_native shape material)
+
+  let filter shape =
+    World.result_value "Shape.filter" (call filter_native shape)
+
+  let set_filter shape filter =
+    World.check_result "Shape.set_filter" (call set_filter_native shape filter)
 end

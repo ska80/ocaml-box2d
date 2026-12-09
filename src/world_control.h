@@ -23,6 +23,7 @@ enum call_result {
     RESOURCE_CREATION_FAILED,
     REGISTRY_ALLOCATION_FAILED,
     INVALID_GEOMETRY,
+    INVALID_DENSITY_MASS,
 };
 
 typedef struct world_control {

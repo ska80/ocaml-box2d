@@ -213,6 +213,48 @@ module Geometry : sig
       not collide with another segment. *)
 end
 
+module Material : sig
+  (** The shape's surface coefficients. Density belongs to the shape
+      configuration. *)
+
+  type t
+
+  val v : ?friction:float -> ?restitution:float -> unit -> t
+  (** Both coefficients must be finite and nonnegative. Positive values must
+      stay positive in single precision. Friction cannot exceed the square root
+      of the largest single-precision float. Box2D usually uses coefficients
+      from 0 through 1, but accepts larger values. *)
+
+  val default : t
+  (** Box2D's default friction (0.6 in single precision) and restitution (0). *)
+
+  val friction : t -> float
+
+  val restitution : t -> float
+end
+
+module Filter : sig
+  (** Collision filtering for shapes. Category and mask bits use all 64 bits of
+      [int64]. *)
+
+  type t
+
+  val v :
+    ?category_bits:int64 -> ?mask_bits:int64 -> ?group_index:int32 -> unit -> t
+  (** If two shapes have the same nonzero group index, it overrides their masks.
+      A positive group permits the pair through the filter. A negative group
+      blocks it. Other Box2D collision rules still apply. *)
+
+  val default : t
+  (** Category bit zero set, all mask bits set, and group index zero. *)
+
+  val category_bits : t -> int64
+
+  val mask_bits : t -> int64
+
+  val group_index : t -> int32
+end
+
 module Shape : sig
   (** A shape belongs to a body. Closing the body or its world invalidates the
       shape. *)
@@ -223,6 +265,8 @@ module Shape : sig
 
   val config :
     ?density:float ->
+    ?material:Material.t ->
+    ?filter:Filter.t ->
     ?sensor:bool ->
     ?contact_events:bool ->
     ?sensor_events:bool ->
@@ -253,4 +297,24 @@ module Shape : sig
   val body : t -> Body.t
 
   val density : t -> float
+  (** Density in kilograms per square meter. *)
+
+  val set_density : t -> float -> unit
+  (** Update the density and recalculate body mass immediately. Refuse values
+      that would give invalid mass properties. A segment still contributes no
+      mass. The mass update can move the body's center of mass and change its
+      velocity. *)
+
+  val material : t -> Material.t
+
+  val set_material : t -> Material.t -> unit
+  (** Set the surface coefficients without removing contacts. Box2D reads the
+      new coefficients when it updates contacts. *)
+
+  val filter : t -> Filter.t
+
+  val set_filter : t -> Filter.t -> unit
+  (** Change the collision filter. A different filter destroys the existing
+      contacts. Box2D creates contacts and updates sensor overlaps on the next
+      step. The shape identity stays the same. *)
 end

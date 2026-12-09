@@ -40,5 +40,6 @@ accepted the changed C stubs in a C17 syntax check with warnings treated as erro
 
 ## Remaining work
 
-Materials, filters, density changes, and the remaining body controls are still in M1. This slice
-adds no performance measurements and does not close the milestone.
+The [shape property slice](19-m1-shape-properties.md) adds materials, filters, and density changes.
+The remaining body controls are still in M1. The geometry slice adds no performance measurements and
+does not close the milestone.

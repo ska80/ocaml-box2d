@@ -125,6 +125,27 @@ static bool valid_mass(b2MassData mass, float density) {
            1.0 / mass.rotationalInertia <= FLT_MAX;
 }
 
+/* Polygon callers must pass the mass-input checks before entering Box2D. */
+static bool geometry_mass(const box2d_geometry* geometry, float density, b2MassData* mass) {
+    switch (geometry->type) {
+    case b2_circleShape:
+        *mass = b2ComputeCircleMass(&geometry->data.circle, density);
+        break;
+    case b2_capsuleShape:
+        *mass = b2ComputeCapsuleMass(&geometry->data.capsule, density);
+        break;
+    case b2_polygonShape:
+        *mass = b2ComputePolygonMass(&geometry->data.polygon, density);
+        break;
+    case b2_segmentShape:
+        *mass = (b2MassData){0};
+        return true;
+    default:
+        return false;
+    }
+    return valid_mass(*mass, density);
+}
+
 bool box2d_prepare_geometry(value source, b2WorldTransform transform, float density,
                             box2d_geometry* geometry, b2MassData* mass) {
     value  payload = Field(source, 0);
@@ -136,7 +157,6 @@ bool box2d_prepare_geometry(value source, b2WorldTransform transform, float dens
         geometry->type        = b2_circleShape;
         geometry->data.circle = circle;
         bounds                = b2ComputeCircleBounds(&circle, transform);
-        *mass                 = b2ComputeCircleMass(&circle, density);
         break;
     }
     case GEOMETRY_CAPSULE: {
@@ -147,7 +167,6 @@ bool box2d_prepare_geometry(value source, b2WorldTransform transform, float dens
         geometry->type         = b2_capsuleShape;
         geometry->data.capsule = capsule;
         bounds                 = b2ComputeCapsuleBounds(&capsule, transform);
-        *mass                  = b2ComputeCapsuleMass(&capsule, density);
         break;
     }
     case GEOMETRY_BOX:
@@ -158,7 +177,6 @@ bool box2d_prepare_geometry(value source, b2WorldTransform transform, float dens
                                                              : make_polygon(payload, density, polygon);
         if (!valid) return false;
         bounds = b2ComputePolygonBounds(polygon, transform);
-        *mass  = b2ComputePolygonMass(polygon, density);
         break;
     }
     case GEOMETRY_SEGMENT: {
@@ -166,13 +184,41 @@ bool box2d_prepare_geometry(value source, b2WorldTransform transform, float dens
         if (!valid_edge(segment.point1, segment.point2)) return false;
         geometry->type         = b2_segmentShape;
         geometry->data.segment = segment;
-        *mass                  = (b2MassData){0};
-        return b2IsValidAABB(b2ComputeSegmentBounds(&segment, transform));
+        bounds                 = b2ComputeSegmentBounds(&segment, transform);
+        break;
     }
     default:
         return false;
     }
-    return b2IsValidAABB(bounds) && valid_mass(*mass, density);
+    return b2IsValidAABB(bounds) && geometry_mass(geometry, density, mass);
+}
+
+enum call_result box2d_measure_shape(b2ShapeId shape, float density, b2MassData* mass) {
+    box2d_geometry geometry = {.type = b2Shape_GetType(shape)};
+    switch (geometry.type) {
+    case b2_circleShape:
+        geometry.data.circle = b2Shape_GetCircle(shape);
+        break;
+    case b2_capsuleShape:
+        geometry.data.capsule = b2Shape_GetCapsule(shape);
+        break;
+    case b2_polygonShape: {
+        b2Polygon* polygon = &geometry.data.polygon;
+        *polygon           = b2Shape_GetPolygon(shape);
+        if (polygon->count < 3 || polygon->count > B2_MAX_POLYGON_VERTICES) return WORLD_INVALID_ID;
+        float diameter_squared;
+        if (!polygon_diameter(polygon->vertices, polygon->count, &diameter_squared) ||
+            !polygon_mass_inputs_fit(polygon->vertices, polygon->count, diameter_squared, density))
+            return INVALID_DENSITY_MASS;
+        break;
+    }
+    case b2_segmentShape:
+        /* Segments have no mass at any density. */
+        break;
+    default:
+        return WORLD_INVALID_ID;
+    }
+    return geometry_mass(&geometry, density, mass) ? WORLD_OK : INVALID_DENSITY_MASS;
 }
 
 b2ShapeId box2d_attach_geometry(b2BodyId body, const b2ShapeDef* def,

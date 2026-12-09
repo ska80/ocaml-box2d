@@ -98,8 +98,10 @@ SIM-10. Create shapes with native default definitions. Expose event enable flags
 these flags to the native values. Both shapes need sensor events enabled for sensor
 notifications. Contact and hit events require an enabled flag on at least one applicable shape.
 
-SIM-11. Support material, density and filter access and modification. Document when a native change
-invalidates contacts or changes body mass.
+SIM-11. Support material, density and filter access and modification. Material edits do not destroy
+contacts. Box2D reads the new coefficients when it updates contacts. A changed filter destroys
+existing contacts. Contact creation and sensor overlaps update on the next step. Changing density
+updates body mass immediately. Do not expose a deferred mass update through the density setter.
 
 ## Joints
 

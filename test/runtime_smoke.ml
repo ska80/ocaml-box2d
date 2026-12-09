@@ -46,6 +46,11 @@ let test_gate () =
           expect_busy "Body.position" (fun () -> Body.position body);
           expect_busy "Shape.destroy" (fun () -> Shape.destroy shape);
           expect_busy "Shape.density" (fun () -> Shape.density shape);
+          expect_busy "Shape.set_density" (fun () -> Shape.set_density shape 2.);
+          expect_busy "Shape.set_material" (fun () ->
+              Shape.set_material shape Material.default);
+          expect_busy "Shape.set_filter" (fun () ->
+              Shape.set_filter shape Filter.default);
           World.destroy closed;
           Domain.spawn (fun () ->
               expect_busy "World.create" (fun () -> World.create config))

@@ -9,8 +9,18 @@
    (:standard -ccopt -fsanitize=address,undefined))))
 
 (tests
- (names version_smoke world_smoke body_shape_smoke geometry_smoke)
- (modules version_smoke world_smoke body_shape_smoke geometry_smoke)
+ (names
+  version_smoke
+  world_smoke
+  body_shape_smoke
+  geometry_smoke
+  shape_properties_smoke)
+ (modules
+  version_smoke
+  world_smoke
+  body_shape_smoke
+  geometry_smoke
+  shape_properties_smoke)
  (libraries box2d)
  (modes native byte)
  (deps ../src/dllbox2d_stubs%{ext_dll})
@@ -52,4 +62,5 @@
     (run ./world_smoke.exe)
     (run ./body_shape_smoke.exe)
     (run ./geometry_smoke.exe)
+    (run ./shape_properties_smoke.exe)
     (run ./runtime_smoke.exe)))))

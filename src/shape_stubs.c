@@ -4,8 +4,13 @@
 #include <caml/alloc.h>
 #include <caml/memory.h>
 #include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
+
+_Static_assert(INT_MIN == INT32_MIN && INT_MAX == INT32_MAX,
+               "Box2D filter group indices must fit OCaml int32");
 
 /* Matches Shape.config in box2d.ml. */
 enum shape_config_field {
@@ -13,8 +18,28 @@ enum shape_config_field {
     SHAPE_SENSOR,
     SHAPE_CONTACT,
     SHAPE_SENSOR_EVENTS,
-    SHAPE_HIT
+    SHAPE_HIT,
+    SHAPE_MATERIAL,
+    SHAPE_FILTER
 };
+
+static void apply_material(b2SurfaceMaterial* material, value coefficients) {
+    material->friction    = (float)Double_val(Field(coefficients, 0));
+    material->restitution = (float)Double_val(Field(coefficients, 1));
+}
+
+static b2Filter read_filter(value filter) {
+    return (b2Filter){.categoryBits = (uint64_t)Int64_val(Field(filter, 0)),
+                      .maskBits     = (uint64_t)Int64_val(Field(filter, 1)),
+                      .groupIndex   = (int)Int32_val(Field(filter, 2))};
+}
+
+static value copy_bits(uint64_t bits) {
+    /* Preserve the high bit without narrowing an out-of-range unsigned value. */
+    int64_t signed_bits;
+    memcpy(&signed_bits, &bits, sizeof(signed_bits));
+    return caml_copy_int64(signed_bits);
+}
 
 static enum call_result resolve_shape(world_control* world, intnat owner, uint64_t token,
                                       shape_entry** entry) {
@@ -47,14 +72,14 @@ void box2d_forget_shape(world_control* world, shape_entry* entry) {
 
 /* Bound the terms used when Box2D combines shape masses. Absolute moments
    and a bound on the distance between centers also cover later removals. */
-static bool mass_fits(const body_entry* body, b2MassData incoming) {
+static bool mass_fits(const body_entry* body, const shape_entry* replaced, b2MassData incoming) {
     if (incoming.mass == 0.0f) return true;
     double mass    = incoming.mass;
     double inertia = incoming.rotationalInertia;
     double min_x = incoming.center.x, max_x = min_x;
     double min_y = incoming.center.y, max_y = min_y;
     for (const shape_entry* shape = body->first_shape; shape != NULL; shape = shape->next) {
-        if (shape->mass.mass == 0.0f) continue;
+        if (shape == replaced || shape->mass.mass == 0.0f) continue;
         mass += shape->mass.mass;
         inertia += shape->mass.rotationalInertia;
         min_x = fmin(min_x, shape->mass.center.x);
@@ -89,6 +114,10 @@ static enum call_result open_shape(world_control* world, intnat owner, uint64_t 
     if (Is_block(opt)) def.enableSensorEvents = Bool_val(Field(opt, 0));
     opt = Field(config, SHAPE_HIT);
     if (Is_block(opt)) def.enableHitEvents = Bool_val(Field(opt, 0));
+    opt = Field(config, SHAPE_MATERIAL);
+    if (Is_block(opt)) apply_material(&def.material, Field(opt, 0));
+    opt = Field(config, SHAPE_FILTER);
+    if (Is_block(opt)) def.filter = read_filter(Field(opt, 0));
 
     b2BodyId         body_id   = b2LoadBodyId(body->identity.native_id);
     b2WorldTransform transform = b2Body_GetTransform(body_id);
@@ -96,7 +125,7 @@ static enum call_result open_shape(world_control* world, intnat owner, uint64_t 
     box2d_geometry geometry;
     b2MassData     mass;
     if (!box2d_prepare_geometry(Field(args, 1), transform, def.density, &geometry, &mass) ||
-        !mass_fits(body, mass))
+        !mass_fits(body, NULL, mass))
         return INVALID_GEOMETRY;
     if (!box2d_registry_reserve(&world->shapes)) return REGISTRY_ALLOCATION_FAILED;
     shape_entry* entry = malloc(sizeof(*entry));
@@ -188,4 +217,97 @@ CAMLprim value ocaml_box2d_shape_density(value handle, value owner, value token)
     if (status != WORLD_OK) CAMLreturn(Val_int(status));
     result = caml_copy_double(density);
     CAMLreturn(caml_alloc_1(0, result));
+}
+
+static enum call_result update_density(world_control* world, shape_entry* entry, float density) {
+    b2ShapeId id = b2LoadShapeId(entry->identity.native_id);
+    if (b2Shape_GetDensity(id) == density) return WORLD_OK;
+
+    b2MassData       mass;
+    enum call_result status = box2d_measure_shape(id, density, &mass);
+    if (status == WORLD_INVALID_ID) return box2d_registry_inconsistent(world);
+    if (status != WORLD_OK) return status;
+    if (!mass_fits(entry->body, entry, mass)) return INVALID_DENSITY_MASS;
+
+    b2Shape_SetDensity(id, density, true);
+    entry->mass = mass;
+    return WORLD_OK;
+}
+
+CAMLprim value ocaml_box2d_shape_set_density(value handle, value owner, value token,
+                                             value density) {
+    CAMLparam4(handle, owner, token, density);
+    if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
+    world_control*   world = World_control(handle);
+    shape_entry*     entry = NULL;
+    enum call_result status =
+        resolve_shape(world, Long_val(owner), (uint64_t)Int64_val(token), &entry);
+    if (status == WORLD_OK) status = update_density(world, entry, (float)Double_val(density));
+    box2d_gate_leave();
+    CAMLreturn(Val_int(status));
+}
+
+CAMLprim value ocaml_box2d_shape_material(value handle, value owner, value token) {
+    CAMLparam3(handle, owner, token);
+    CAMLlocal3(friction, restitution, pair);
+    if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
+    shape_entry*     entry = NULL;
+    enum call_result status =
+        resolve_shape(World_control(handle), Long_val(owner), (uint64_t)Int64_val(token), &entry);
+    b2SurfaceMaterial material = {0};
+    if (status == WORLD_OK)
+        material = b2Shape_GetSurfaceMaterial(b2LoadShapeId(entry->identity.native_id));
+    box2d_gate_leave();
+    if (status != WORLD_OK) CAMLreturn(Val_int(status));
+    friction    = caml_copy_double(material.friction);
+    restitution = caml_copy_double(material.restitution);
+    pair        = caml_alloc_2(0, friction, restitution);
+    CAMLreturn(caml_alloc_1(0, pair));
+}
+
+CAMLprim value ocaml_box2d_shape_set_material(value handle, value owner, value token,
+                                              value coefficients) {
+    CAMLparam4(handle, owner, token, coefficients);
+    if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
+    shape_entry*     entry = NULL;
+    enum call_result status =
+        resolve_shape(World_control(handle), Long_val(owner), (uint64_t)Int64_val(token), &entry);
+    if (status == WORLD_OK) {
+        b2ShapeId         id       = b2LoadShapeId(entry->identity.native_id);
+        b2SurfaceMaterial material = b2Shape_GetSurfaceMaterial(id);
+        apply_material(&material, coefficients);
+        b2Shape_SetSurfaceMaterial(id, &material);
+    }
+    box2d_gate_leave();
+    CAMLreturn(Val_int(status));
+}
+
+CAMLprim value ocaml_box2d_shape_filter(value handle, value owner, value token) {
+    CAMLparam3(handle, owner, token);
+    CAMLlocal4(categories, mask, group, result);
+    if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
+    shape_entry*     entry = NULL;
+    enum call_result status =
+        resolve_shape(World_control(handle), Long_val(owner), (uint64_t)Int64_val(token), &entry);
+    b2Filter filter = {0};
+    if (status == WORLD_OK) filter = b2Shape_GetFilter(b2LoadShapeId(entry->identity.native_id));
+    box2d_gate_leave();
+    if (status != WORLD_OK) CAMLreturn(Val_int(status));
+    categories = copy_bits(filter.categoryBits);
+    mask       = copy_bits(filter.maskBits);
+    group      = caml_copy_int32(filter.groupIndex);
+    result     = caml_alloc_3(0, categories, mask, group);
+    CAMLreturn(caml_alloc_1(0, result));
+}
+
+CAMLprim value ocaml_box2d_shape_set_filter(value handle, value owner, value token, value filter) {
+    CAMLparam4(handle, owner, token, filter);
+    if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
+    shape_entry*     entry = NULL;
+    enum call_result status =
+        resolve_shape(World_control(handle), Long_val(owner), (uint64_t)Int64_val(token), &entry);
+    if (status == WORLD_OK)
+        b2Shape_SetFilter(b2LoadShapeId(entry->identity.native_id), read_filter(filter));
+    box2d_gate_leave();
+    CAMLreturn(Val_int(status));
 }

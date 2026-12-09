@@ -44,14 +44,18 @@ tile coordinates or camera coordinates.
 
 ## Materials and filtering
 
-GEOM-06. Material definitions must expose friction and restitution. Document every range against the
-pinned headers. The shape configuration owns density separately from surface material.
+GEOM-06. Material definitions must expose friction and restitution. Box2D accepts nonnegative
+coefficients, with 0 through 1 as the usual range. The binding requires finite single-precision
+values. Friction cannot exceed the square root of the largest single-precision float, because Box2D
+multiplies two friction coefficients before taking a square root. Restitution keeps the native
+nonnegative range. The shape configuration owns density separately from surface material.
 
 GEOM-07. Filters must preserve all 64 category and mask bits. Use `int64` as a bit pattern, not a
-signed magnitude. Use the native signed group index range.
+signed magnitude. Use `int32` for the native signed group index.
 
 GEOM-08. Keep default filter and material values consistent with native defaults. Expose explicit
 overrides. Query filters use a distinct type from simulation filters.
 
-GEOM-09. Reject nonfinite density and negative density. Document shape mass behavior and native
-restrictions. Sensors do not provide collision response.
+GEOM-09. Reject nonfinite density, negative density, and positive density that rounds to zero in
+single precision. Check the shape and body mass before changing density. Sensors do not provide
+collision response, but a solid sensor geometry can contribute mass. A segment contributes no mass.

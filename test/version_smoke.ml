@@ -4,13 +4,19 @@ let check_version () =
       let open Box2d in
       World.with_world (World.config ()) (fun world ->
           let body = Body.create world (Body.config ~kind:Dynamic ()) in
+          let filter = Filter.v ~category_bits:Int64.min_int () in
           let shape =
-            Shape.create body (Shape.config ())
+            Shape.create body (Shape.config ~filter ())
               (Geometry.circle ~center:Vec2.zero ~radius:0.5)
           in
+          Shape.set_density shape 2.;
           World.step world ~dt:(1. /. 60.) ~substeps:4;
           if not (Body.equal body (Shape.body shape)) then
-            failwith "Wrong shape owner");
+            failwith "Wrong shape owner";
+          if
+            Shape.density shape <> 2.
+            || Filter.category_bits (Shape.filter shape) <> Int64.min_int
+          then failwith "Wrong shape properties");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

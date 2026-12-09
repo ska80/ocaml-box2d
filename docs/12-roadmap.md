@@ -24,7 +24,8 @@ Exit gate: lifecycle, math, runtime and scalar simulation tests pass. Run a head
 example. No stale handle reaches a native mutation. Event capture requirements take effect in M2.
 
 The evidence records cover [worlds and values](16-m1-worlds.md), [bodies and
-circles](17-m1-bodies-circles.md), and [geometry](18-m1-geometry.md).
+circles](17-m1-bodies-circles.md), [geometry](18-m1-geometry.md), and [shape
+properties](19-m1-shape-properties.md).
 
 ## M2: Events and bulk transfer
 
