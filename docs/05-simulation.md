@@ -143,6 +143,18 @@ A prismatic joint permits travel along the x-axis of frame A. It locks the relat
 frames. Translation is zero when the frame origins coincide. Limits and spring targets are signed
 lengths in meters. The lower limit must not exceed the upper limit.
 
+A weld joint keeps the two local frames together. Its linear and angular tuning are independent.
+Zero hertz selects the native rigid constraint for that part of the weld. A wheel joint allows
+travel along the x-axis of frame A and allows rotation. Its suspension spring tends toward zero
+translation. Its limits control travel, and its motor controls rotation.
+
+A motor joint has separate velocity and spring controls. The linear velocity target is the velocity
+of anchor B relative to anchor A, expressed in world axes. The angular velocity target is relative
+rotation rate in radians per second. The linear and angular springs drive the local frames to the
+same position and angle. Unlike a weld, zero spring frequency disables that spring. A zero effort
+limit disables its constraint in the solver. Force and torque limits, spring frequencies, and
+damping ratios must be finite and nonnegative. Omitted settings retain the native defaults.
+
 SIM-15. Joint threshold events report a threshold crossing condition as defined by Box2D. They do
 not automatically destroy a joint. The application decides when to destroy it.
 

@@ -3,7 +3,14 @@
 #include "resource_control.h"
 
 /* Constructor order of Joint.joint_kind in box2d.ml. */
-enum box2d_joint_kind { JOINT_DISTANCE, JOINT_REVOLUTE, JOINT_PRISMATIC };
+enum box2d_joint_kind {
+    JOINT_DISTANCE,
+    JOINT_REVOLUTE,
+    JOINT_PRISMATIC,
+    JOINT_WELD,
+    JOINT_WHEEL,
+    JOINT_MOTOR
+};
 
 typedef struct joint_entry joint_entry;
 

@@ -50,13 +50,13 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 
 | Binding area | Tagged native entry points and types | Status and tests |
 | --- | --- | --- |
-| Joint lifetime and local frames | `b2JointDef`, `b2Joint_IsValid`, `b2StoreJointId`, `b2DestroyJoint`, `b2Joint_GetBodyA`, `b2Joint_GetBodyB`, local frame and collision accessors. | Implemented for distance, revolute, and prismatic joints. [Joint tests](25-m3-distance-joints.md) cover ownership, cascade, validation, and frame changes. [Mixed joint tests](26-m3-axis-joints.md) also cover kind checks. |
+| Joint lifetime and local frames | `b2JointDef`, `b2Joint_IsValid`, `b2StoreJointId`, `b2DestroyJoint`, `b2Joint_GetBodyA`, `b2Joint_GetBodyB`, local frame and collision accessors. | Implemented for all six joint types. [Joint tests](25-m3-distance-joints.md) cover ownership, cascade, validation, and frame changes. Mixed joint tests cover kind checks. |
 | Distance joint | `b2DefaultDistanceJointDef`, `b2CreateDistanceJoint`, `b2DistanceJoint_*` rest length, limits, spring and motor settings. | Implemented. [Distance tests](25-m3-distance-joints.md) cover spring settling and both motor limits. |
 | Revolute joint | `b2DefaultRevoluteJointDef`, `b2CreateRevoluteJoint`, `b2RevoluteJoint_*` settings and reads. | Implemented. [Hinge tests](26-m3-axis-joints.md) cover relative angle, motor torque, angular limits, and spring target. |
 | Prismatic joint | `b2DefaultPrismaticJointDef`, `b2CreatePrismaticJoint`, `b2PrismaticJoint_*` settings and reads. | Implemented. [Slider tests](26-m3-axis-joints.md) cover the local axis, motor force, translation limits, and spring target. |
-| Weld joint | `b2DefaultWeldJointDef`, `b2CreateWeldJoint`, `b2WeldJoint_*` configuration and read operations. | `TEST-05`: constrain translation and rotation. |
-| Wheel joint | `b2DefaultWheelJointDef`, `b2CreateWheelJoint`, `b2WheelJoint_*` configuration and read operations. | `TEST-05`: limits, suspension and motor. |
-| Motor joint | `b2DefaultMotorJointDef`, `b2CreateMotorJoint`, `b2MotorJoint_*` configuration and read operations. | `TEST-05`: velocity targets and force limits. |
+| Weld joint | `b2DefaultWeldJointDef`, `b2CreateWeldJoint`, `b2WeldJoint_*` settings and reads. | Implemented. [Weld tests](27-m3-weld-wheel-motor.md) cover rigid and damped constraints. |
+| Wheel joint | `b2DefaultWheelJointDef`, `b2CreateWheelJoint`, `b2WheelJoint_*` settings and reads. | Implemented. [Wheel tests](27-m3-weld-wheel-motor.md) cover suspension, travel limits, and motor torque. |
+| Motor joint | `b2DefaultMotorJointDef`, `b2CreateMotorJoint`, `b2MotorJoint_*` settings and reads. | Implemented. [Motor tests](27-m3-weld-wheel-motor.md) cover velocity targets in world axes and frame alignment under spring control. |
 | Joint threshold events | `b2Joint_SetForceThreshold`, `b2Joint_SetTorqueThreshold`, `b2World_GetJointEvents`. | `TEST-06`: threshold events leave the joint live. |
 | Closest and all-hit ray casts | `b2World_CastRayClosest`, `b2World_CastRay`, `b2DefaultQueryFilter`. | `TEST-08`: hits, initial overlap, ordering. |
 | AABB overlaps | `b2World_OverlapAABB`. Copy candidate tokens, not exact intersections. | `TEST-07`, `TEST-08`: capacity and candidates. |

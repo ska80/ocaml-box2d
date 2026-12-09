@@ -895,7 +895,13 @@ module Joint = struct
   type joint = t
 
   (* Constructor order matches joint_control.h. *)
-  type joint_kind = Distance_kind | Revolute_kind | Prismatic_kind
+  type joint_kind =
+    | Distance_kind
+    | Revolute_kind
+    | Prismatic_kind
+    | Weld_kind
+    | Wheel_kind
+    | Motor_kind
 
   type frame = float * float * float
 
@@ -916,6 +922,11 @@ module Joint = struct
       frame_b = Option.map frame_data frame_b;
       collide_connected;
     }
+
+  let tuning_values operation ~hertz ~damping_ratio =
+    let hertz = nonnegative_single operation "hertz" hertz in
+    let damping = nonnegative_single operation "damping_ratio" damping_ratio in
+    (hertz, damping)
 
   external find_native : World.native -> int -> int64 -> unit World.call_result
     = "ocaml_box2d_joint_find"
@@ -1085,9 +1096,8 @@ module Joint = struct
     let spring ~hertz ~damping_ratio ?(force_range = (-.max_single, max_single))
         () =
       let operation = "Joint.Distance.spring" in
-      let hertz = nonnegative_single operation "hertz" hertz in
-      let damping_ratio =
-        nonnegative_single operation "damping_ratio" damping_ratio
+      let hertz, damping_ratio =
+        tuning_values operation ~hertz ~damping_ratio
       in
       let lower, upper = force_range in
       let low = signed_single operation "lower spring force" lower in
@@ -1170,14 +1180,18 @@ module Joint = struct
   end
 
   module Axis_joint (Axis : sig
+    type spring
+
     val name : string
 
     val kind : joint_kind
+
+    val decode_spring : float array -> spring
   end) =
   struct
     type t = joint
 
-    type spring = float * float * float
+    type spring = Axis.spring
 
     type limits = float * float
 
@@ -1248,13 +1262,19 @@ module Joint = struct
 
     let of_joint = of_kind (Axis.name ^ ".of_joint") Axis.kind
 
-    let spring_values ~hertz ~damping_ratio ~target =
-      let operation = Axis.name ^ ".spring" in
-      let hertz = nonnegative_single operation "hertz" hertz in
-      let damping_ratio =
-        nonnegative_single operation "damping_ratio" damping_ratio
+    let spring_tuning = tuning_values (Axis.name ^ ".spring")
+
+    let travel_range ~lower_translation ~upper_translation =
+      let operation = Axis.name ^ ".limits" in
+      let lower =
+        signed_single operation "lower_translation" lower_translation
       in
-      (hertz, damping_ratio, target)
+      let upper =
+        signed_single operation "upper_translation" upper_translation
+      in
+      if lower_translation > upper_translation then
+        invalid operation "lower_translation must not exceed upper_translation";
+      (lower, upper)
 
     let motor_values ~speed ~name ~effort =
       let operation = Axis.name ^ ".motor" in
@@ -1278,8 +1298,9 @@ module Joint = struct
            (call feature_native joint Axis.kind query))
 
     let spring_settings =
-      settings (Axis.name ^ ".spring_settings") Spring_settings (fun f ->
-          (f.(0), f.(1), f.(2)))
+      settings
+        (Axis.name ^ ".spring_settings")
+        Spring_settings Axis.decode_spring
 
     let motor_settings =
       settings (Axis.name ^ ".motor_settings") Motor_settings (fun f ->
@@ -1294,8 +1315,16 @@ module Joint = struct
     let current_speed = measure (Axis.name ^ ".current_speed") Speed
   end
 
+  module Target_spring = struct
+    type spring = float * float * float
+
+    let decode_spring f = (f.(0), f.(1), f.(2))
+  end
+
   module Revolute = struct
     include Axis_joint (struct
+      include Target_spring
+
       let name = "Joint.Revolute"
 
       let kind = Revolute_kind
@@ -1317,7 +1346,8 @@ module Joint = struct
         checked_angle "Joint.Revolute.spring" "target_angle" ~bound:native_pi
           ~range:"[-pi, pi]" target_angle
       in
-      spring_values ~hertz ~damping_ratio ~target
+      let hertz, damping = spring_tuning ~hertz ~damping_ratio in
+      (hertz, damping, target)
 
     let limits ~lower_angle ~upper_angle =
       let operation = "Joint.Revolute.limits" in
@@ -1343,6 +1373,8 @@ module Joint = struct
 
   module Prismatic = struct
     include Axis_joint (struct
+      include Target_spring
+
       let name = "Joint.Prismatic"
 
       let kind = Prismatic_kind
@@ -1353,19 +1385,10 @@ module Joint = struct
         signed_single "Joint.Prismatic.spring" "target_translation"
           target_translation
       in
-      spring_values ~hertz ~damping_ratio ~target
+      let hertz, damping = spring_tuning ~hertz ~damping_ratio in
+      (hertz, damping, target)
 
-    let limits ~lower_translation ~upper_translation =
-      let operation = "Joint.Prismatic.limits" in
-      let lower =
-        signed_single operation "lower_translation" lower_translation
-      in
-      let upper =
-        signed_single operation "upper_translation" upper_translation
-      in
-      if lower_translation > upper_translation then
-        invalid operation "lower_translation must not exceed upper_translation";
-      (lower, upper)
+    let limits = travel_range
 
     let motor ~speed ~max_force =
       motor_values ~speed ~name:"max_force" ~effort:max_force
@@ -1376,6 +1399,202 @@ module Joint = struct
       measure "Joint.Prismatic.current_translation" Position
 
     let motor_force = measure "Joint.Prismatic.motor_force" Effort
+  end
+
+  module Wheel = struct
+    include Axis_joint (struct
+      type spring = float * float
+
+      let decode_spring f = (f.(0), f.(1))
+
+      let name = "Joint.Wheel"
+
+      let kind = Wheel_kind
+    end)
+
+    let spring = spring_tuning
+
+    let limits = travel_range
+
+    let motor ~speed ~max_torque =
+      motor_values ~speed ~name:"max_torque" ~effort:max_torque
+
+    let translation_limits = limit_settings "Joint.Wheel.translation_limits"
+
+    let motor_torque = measure "Joint.Wheel.motor_torque" Effort
+  end
+
+  module Weld = struct
+    type t = joint
+
+    type tuning = float * float
+
+    (* Field order matches pose_joint_stubs.c. *)
+    type config = {
+      common : common_config;
+      linear : tuning option;
+      angular : tuning option;
+    }
+
+    external create_native :
+      World.native ->
+      int ->
+      int64 ->
+      int64 * int64 ->
+      config ->
+      unit World.call_result = "ocaml_box2d_weld_create"
+
+    external set_tuning_native :
+      World.native -> int -> int64 -> bool -> tuning -> unit World.call_result
+      = "ocaml_box2d_weld_set_tuning"
+
+    external tuning_native :
+      World.native -> int -> int64 -> bool -> float array World.call_result
+      = "ocaml_box2d_weld_tuning"
+
+    let tuning = tuning_values "Joint.Weld.tuning"
+
+    let config ?local_frame_a ?local_frame_b ?collide_connected ?linear ?angular
+        () =
+      let common =
+        common_config local_frame_a local_frame_b collide_connected
+      in
+      { common; linear; angular }
+
+    let create = create_with "Joint.Weld.create" create_native
+
+    let to_joint joint = joint
+
+    let of_joint = of_kind "Joint.Weld.of_joint" Weld_kind
+
+    let set_tuning operation angular joint tuning =
+      World.check_result operation (call set_tuning_native joint angular tuning)
+
+    let set_linear_tuning = set_tuning "Joint.Weld.set_linear_tuning" false
+
+    let set_angular_tuning = set_tuning "Joint.Weld.set_angular_tuning" true
+
+    let settings operation angular joint =
+      let values =
+        World.result_value operation (call tuning_native joint angular)
+      in
+      (values.(0), values.(1))
+
+    let linear_settings = settings "Joint.Weld.linear_settings" false
+
+    let angular_settings = settings "Joint.Weld.angular_settings" true
+  end
+
+  module Motor = struct
+    type t = joint
+
+    type velocity = float * float * float * float * float
+
+    type linear_spring = float * float * float
+
+    type angular_spring = float * float * float
+
+    (* Field order matches pose_joint_stubs.c. *)
+    type config = {
+      common : common_config;
+      velocity : velocity option;
+      linear_spring : linear_spring option;
+      angular_spring : angular_spring option;
+    }
+
+    external create_native :
+      World.native ->
+      int ->
+      int64 ->
+      int64 * int64 ->
+      config ->
+      unit World.call_result = "ocaml_box2d_motor_create"
+
+    external set_velocity_native :
+      World.native -> int -> int64 -> velocity -> unit World.call_result
+      = "ocaml_box2d_motor_set_velocity"
+
+    external velocity_native :
+      World.native -> int -> int64 -> float array World.call_result
+      = "ocaml_box2d_motor_velocity"
+
+    external set_spring_native :
+      World.native ->
+      int ->
+      int64 ->
+      bool ->
+      float * float * float ->
+      unit World.call_result = "ocaml_box2d_motor_set_spring"
+
+    external spring_native :
+      World.native -> int -> int64 -> bool -> float array World.call_result
+      = "ocaml_box2d_motor_spring"
+
+    let velocity ~linear ~angular ~max_force ~max_torque =
+      let operation = "Joint.Motor.velocity" in
+      let x = signed_single operation "linear x" (Vec2.x linear) in
+      let y = signed_single operation "linear y" (Vec2.y linear) in
+      let angular = signed_single operation "angular" angular in
+      let force = nonnegative_single operation "max_force" max_force in
+      let torque = nonnegative_single operation "max_torque" max_torque in
+      (x, y, angular, force, torque)
+
+    let spring_values operation name ~hertz ~damping_ratio effort =
+      let hertz, damping = tuning_values operation ~hertz ~damping_ratio in
+      let effort = nonnegative_single operation name effort in
+      (hertz, damping, effort)
+
+    let linear_spring ~hertz ~damping_ratio ~max_force =
+      spring_values "Joint.Motor.linear_spring" "max_force" ~hertz
+        ~damping_ratio max_force
+
+    let angular_spring ~hertz ~damping_ratio ~max_torque =
+      spring_values "Joint.Motor.angular_spring" "max_torque" ~hertz
+        ~damping_ratio max_torque
+
+    let config ?local_frame_a ?local_frame_b ?collide_connected ?velocity
+        ?linear_spring ?angular_spring () =
+      let common =
+        common_config local_frame_a local_frame_b collide_connected
+      in
+      { common; velocity; linear_spring; angular_spring }
+
+    let create = create_with "Joint.Motor.create" create_native
+
+    let to_joint joint = joint
+
+    let of_joint = of_kind "Joint.Motor.of_joint" Motor_kind
+
+    let set_velocity joint target =
+      World.check_result "Joint.Motor.set_velocity"
+        (call set_velocity_native joint target)
+
+    let velocity_settings joint =
+      let operation = "Joint.Motor.velocity_settings" in
+      let values = World.result_value operation (call velocity_native joint) in
+      ( Vec2.make operation values.(0) values.(1),
+        values.(2),
+        values.(3),
+        values.(4) )
+
+    let set_spring operation angular joint spring =
+      World.check_result operation (call set_spring_native joint angular spring)
+
+    let set_linear_spring = set_spring "Joint.Motor.set_linear_spring" false
+
+    let set_angular_spring = set_spring "Joint.Motor.set_angular_spring" true
+
+    let spring_settings operation angular joint =
+      let values =
+        World.result_value operation (call spring_native joint angular)
+      in
+      (values.(0), values.(1), values.(2))
+
+    let linear_spring_settings =
+      spring_settings "Joint.Motor.linear_spring_settings" false
+
+    let angular_spring_settings =
+      spring_settings "Joint.Motor.angular_spring_settings" true
   end
 end
 

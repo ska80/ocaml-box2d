@@ -686,6 +686,190 @@ module Joint : sig
     val motor_force : t -> float
     (** Current native motor force in newtons. *)
   end
+
+  module Weld : sig
+    (** A weld keeps two local frames together in both position and rotation.
+        Linear and angular softness can be tuned separately. *)
+
+    type t
+
+    type config
+
+    type tuning
+
+    val tuning : hertz:float -> damping_ratio:float -> tuning
+    (** Nonnegative frequency and damping ratio. Zero hertz selects the native
+        rigid constraint for this part of the weld. *)
+
+    val config :
+      ?local_frame_a:Transform.t ->
+      ?local_frame_b:Transform.t ->
+      ?collide_connected:bool ->
+      ?linear:tuning ->
+      ?angular:tuning ->
+      unit ->
+      config
+    (** Omitted fields retain the native defaults. *)
+
+    val create : body_a:Body.t -> body_b:Body.t -> config -> t
+    (** Connect two distinct live bodies in the same open world. *)
+
+    val to_joint : t -> joint
+
+    val of_joint : joint -> t option
+    (** Return a typed handle if the live joint is a weld joint. *)
+
+    val set_linear_tuning : t -> tuning -> unit
+
+    val set_angular_tuning : t -> tuning -> unit
+
+    val linear_settings : t -> float * float
+    (** Frequency in hertz and damping ratio for translation. *)
+
+    val angular_settings : t -> float * float
+    (** Frequency in hertz and damping ratio for rotation. *)
+  end
+
+  module Wheel : sig
+    (** A wheel slides along the x-axis of frame A and can rotate. Its spring
+        and limits act along the axis. Its motor acts on rotation. *)
+
+    type t
+
+    type config
+
+    type spring
+
+    type limits
+
+    type motor
+
+    val spring : hertz:float -> damping_ratio:float -> spring
+    (** Nonnegative frequency and damping. The spring tends toward zero
+        translation between the frame origins. *)
+
+    val limits : lower_translation:float -> upper_translation:float -> limits
+    (** Ordered signed translations in meters. *)
+
+    val motor : speed:float -> max_torque:float -> motor
+    (** Target speed in radians per second and nonnegative torque in
+        newton-meters. *)
+
+    val config :
+      ?local_frame_a:Transform.t ->
+      ?local_frame_b:Transform.t ->
+      ?collide_connected:bool ->
+      ?spring:spring ->
+      ?limits:limits ->
+      ?motor:motor ->
+      unit ->
+      config
+    (** Omitted fields retain the native defaults, including an enabled spring.
+        Use [set_spring] with [None] to disable it. *)
+
+    val create : body_a:Body.t -> body_b:Body.t -> config -> t
+    (** Connect two distinct live bodies in the same open world. *)
+
+    val to_joint : t -> joint
+
+    val of_joint : joint -> t option
+    (** Return a typed handle if the live joint is a wheel joint. *)
+
+    val set_spring : t -> spring option -> unit
+    (** Replace the settings or disable the spring with [None]. *)
+
+    val set_limits : t -> limits option -> unit
+    (** Replace the settings or disable the limits with [None]. *)
+
+    val set_motor : t -> motor option -> unit
+    (** Replace the settings or disable the motor with [None]. *)
+
+    val spring_settings : t -> (float * float) option
+    (** Frequency and damping ratio of an enabled spring. *)
+
+    val translation_limits : t -> (float * float) option
+    (** Lower and upper translation if the limits are enabled. *)
+
+    val motor_settings : t -> (float * float) option
+    (** Target speed and maximum torque of an enabled motor. *)
+
+    val motor_torque : t -> float
+    (** Current native motor torque in newton-meters. *)
+  end
+
+  module Motor : sig
+    (** A motor joint can control both relative velocity and the alignment of
+        two local frames. Velocity and spring controls have separate effort
+        limits. *)
+
+    type t
+
+    type config
+
+    type velocity
+
+    type linear_spring
+
+    type angular_spring
+
+    val velocity :
+      linear:Vec2.t ->
+      angular:float ->
+      max_force:float ->
+      max_torque:float ->
+      velocity
+    (** Relative anchor velocity in world axes (meters per second) and relative
+        angular speed (radians per second). The force and torque limits are
+        nonnegative. Zero disables the corresponding velocity constraint. *)
+
+    val linear_spring :
+      hertz:float -> damping_ratio:float -> max_force:float -> linear_spring
+    (** Nonnegative frequency, damping ratio, and maximum force in newtons. The
+        spring tends to align the frame origins. A zero frequency or force limit
+        disables its constraint. *)
+
+    val angular_spring :
+      hertz:float -> damping_ratio:float -> max_torque:float -> angular_spring
+    (** Nonnegative frequency, damping ratio, and maximum torque in
+        newton-meters. The spring tends to align the frame angles. A zero
+        frequency or torque limit disables its constraint. *)
+
+    val config :
+      ?local_frame_a:Transform.t ->
+      ?local_frame_b:Transform.t ->
+      ?collide_connected:bool ->
+      ?velocity:velocity ->
+      ?linear_spring:linear_spring ->
+      ?angular_spring:angular_spring ->
+      unit ->
+      config
+    (** Omitted fields retain the native defaults. *)
+
+    val create : body_a:Body.t -> body_b:Body.t -> config -> t
+    (** Connect two distinct live bodies in the same open world. *)
+
+    val to_joint : t -> joint
+
+    val of_joint : joint -> t option
+    (** Return a typed handle if the live joint is a motor joint. *)
+
+    val set_velocity : t -> velocity -> unit
+    (** Replace the velocity targets and their limits. Does not directly change
+        either body's velocity. *)
+
+    val set_linear_spring : t -> linear_spring -> unit
+
+    val set_angular_spring : t -> angular_spring -> unit
+
+    val velocity_settings : t -> Vec2.t * float * float * float
+    (** Linear target, angular target, maximum force, and maximum torque. *)
+
+    val linear_spring_settings : t -> float * float * float
+    (** Frequency, damping ratio, and maximum spring force. *)
+
+    val angular_spring_settings : t -> float * float * float
+    (** Frequency, damping ratio, and maximum spring torque. *)
+  end
 end
 
 type copy_result = Copied of int | Need_capacity of int

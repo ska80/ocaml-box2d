@@ -58,6 +58,20 @@ static void set_prismatic_motor(b2JointId id, const float* f) {
     b2PrismaticJoint_SetMaxMotorForce(id, f[1]);
 }
 
+static void set_wheel_spring(b2JointId id, const float* f) {
+    b2WheelJoint_SetSpringHertz(id, f[0]);
+    b2WheelJoint_SetSpringDampingRatio(id, f[1]);
+}
+
+static void set_wheel_limits(b2JointId id, const float* f) {
+    b2WheelJoint_SetLimits(id, f[0], f[1]);
+}
+
+static void set_wheel_motor(b2JointId id, const float* f) {
+    b2WheelJoint_SetTargetMotorSpeed(id, f[0]);
+    b2WheelJoint_SetMaxMotorTorque(id, f[1]);
+}
+
 static const axis_ops revolute_ops = {
     .type = b2_revoluteJoint,
     .features =
@@ -111,12 +125,37 @@ static const axis_ops prismatic_ops = {
                    b2PrismaticJoint_GetCurrentMotorForce},
 };
 
+static const axis_ops wheel_ops = {
+    .type = b2_wheelJoint,
+    .features =
+        {
+                   [AXIS_SPRING] = {2,
+                             b2WheelJoint_IsSpringEnabled,
+                             b2WheelJoint_EnableSpring,
+                             set_wheel_spring,
+                             {b2WheelJoint_GetSpringHertz, b2WheelJoint_GetSpringDampingRatio}},
+                   [AXIS_LIMITS] = {2,
+                             b2WheelJoint_IsLimitEnabled,
+                             b2WheelJoint_EnableLimit,
+                             set_wheel_limits,
+                             {b2WheelJoint_GetLowerLimit, b2WheelJoint_GetUpperLimit}},
+                   [AXIS_MOTOR]  = {2,
+                             b2WheelJoint_IsMotorEnabled,
+                             b2WheelJoint_EnableMotor,
+                             set_wheel_motor,
+                             {b2WheelJoint_GetTargetMotorSpeed, b2WheelJoint_GetMaxMotorTorque}},
+                   },
+    .measure = {[AXIS_EFFORT] = b2WheelJoint_GetCurrentMotorTorque},
+};
+
 static const axis_ops* operations(value kind) {
     switch (Long_val(kind)) {
     case JOINT_REVOLUTE:
         return &revolute_ops;
     case JOINT_PRISMATIC:
         return &prismatic_ops;
+    case JOINT_WHEEL:
+        return &wheel_ops;
     default:
         return NULL;
     }
@@ -137,16 +176,19 @@ static enum call_result open_axis(world_control* world, intnat owner, uint64_t t
     joint_endpoints  ends   = {0};
     enum call_result status = box2d_prepare_joint(world, owner, bodies, &ends);
     if (status != WORLD_OK) return status;
-    axis_setting spring = read_setting(Field(config, CONFIG_SPRING), 3);
-    axis_setting limits = read_setting(Field(config, CONFIG_LIMITS), 2);
-    axis_setting motor  = read_setting(Field(config, CONFIG_MOTOR), 2);
+    axis_setting spring =
+        read_setting(Field(config, CONFIG_SPRING), ops->features[AXIS_SPRING].count);
+    axis_setting limits =
+        read_setting(Field(config, CONFIG_LIMITS), ops->features[AXIS_LIMITS].count);
+    axis_setting motor = read_setting(Field(config, CONFIG_MOTOR), ops->features[AXIS_MOTOR].count);
     union {
         b2RevoluteJointDef  hinge;
         b2PrismaticJointDef slider;
+        b2WheelJointDef     wheel;
     } def;
-    bool        hinge = ops->type == b2_revoluteJoint;
     b2JointDef* base;
-    if (hinge) {
+    switch (ops->type) {
+    case b2_revoluteJoint:
         def.hinge = b2DefaultRevoluteJointDef();
         base      = &def.hinge.base;
         if (spring.enabled) {
@@ -165,7 +207,8 @@ static enum call_result open_axis(world_control* world, intnat owner, uint64_t t
             def.hinge.motorSpeed     = motor.values[0];
             def.hinge.maxMotorTorque = motor.values[1];
         }
-    } else {
+        break;
+    case b2_prismaticJoint:
         def.slider = b2DefaultPrismaticJointDef();
         base       = &def.slider.base;
         if (spring.enabled) {
@@ -184,12 +227,46 @@ static enum call_result open_axis(world_control* world, intnat owner, uint64_t t
             def.slider.motorSpeed    = motor.values[0];
             def.slider.maxMotorForce = motor.values[1];
         }
+        break;
+    case b2_wheelJoint:
+        def.wheel = b2DefaultWheelJointDef();
+        base      = &def.wheel.base;
+        if (spring.enabled) {
+            def.wheel.enableSpring = true;
+            def.wheel.hertz        = spring.values[0];
+            def.wheel.dampingRatio = spring.values[1];
+        }
+        if (limits.enabled) {
+            def.wheel.enableLimit      = true;
+            def.wheel.lowerTranslation = limits.values[0];
+            def.wheel.upperTranslation = limits.values[1];
+        }
+        if (motor.enabled) {
+            def.wheel.enableMotor    = true;
+            def.wheel.motorSpeed     = motor.values[0];
+            def.wheel.maxMotorTorque = motor.values[1];
+        }
+        break;
+    default:
+        return WRONG_JOINT_KIND;
     }
     if (!box2d_fill_joint_def(base, ends, Field(config, CONFIG_COMMON))) return INVALID_JOINT_FRAME;
     joint_entry* joint = box2d_reserve_joint(world, ends, ops->type, token);
     if (joint == NULL) return REGISTRY_ALLOCATION_FAILED;
-    b2JointId id = hinge ? b2CreateRevoluteJoint(world->id, &def.hinge)
-                         : b2CreatePrismaticJoint(world->id, &def.slider);
+    b2JointId id = b2_nullJointId;
+    switch (ops->type) {
+    case b2_revoluteJoint:
+        id = b2CreateRevoluteJoint(world->id, &def.hinge);
+        break;
+    case b2_prismaticJoint:
+        id = b2CreatePrismaticJoint(world->id, &def.slider);
+        break;
+    case b2_wheelJoint:
+        id = b2CreateWheelJoint(world->id, &def.wheel);
+        break;
+    default:
+        break;
+    }
     return box2d_register_joint(world, joint, id);
 }
 
@@ -260,7 +337,7 @@ CAMLprim value ocaml_box2d_axis_joint_measure(value handle, value owner, value t
     CAMLlocal1(result);
     const axis_ops* ops   = operations(kind);
     intnat          index = Long_val(query);
-    if (ops == NULL || index < 0 || index >= AXIS_MEASUREMENT_COUNT)
+    if (ops == NULL || index < 0 || index >= AXIS_MEASUREMENT_COUNT || ops->measure[index] == NULL)
         CAMLreturn(Val_int(WRONG_JOINT_KIND));
     if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
     b2JointId        id;

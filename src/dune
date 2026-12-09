@@ -18,6 +18,7 @@
    event_buffers
    joint_stubs
    movement_stubs
+   pose_joint_stubs
    registry
    runtime_stubs
    sensor_stubs

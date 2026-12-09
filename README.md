@@ -13,12 +13,11 @@ checks](docs/20-m1-body-controls.md) pass on the reference host. Copy the [movem
 events](docs/21-m2-movement.md), [sensor events](docs/22-m2-sensor-events.md), and [contact
 events](docs/23-m2-contact-events.md) into reusable buffers. Read [current body transforms in
 bulk](docs/24-m2-transform-reads.md). Connect bodies with [distance
-joints](docs/25-m3-distance-joints.md) or [revolute and prismatic
-joints](docs/26-m3-axis-joints.md).  There is no opam release yet.
+joints](docs/25-m3-distance-joints.md), [hinges and sliders](docs/26-m3-axis-joints.md), or [weld,
+wheel, and motor joints](docs/27-m3-weld-wheel-motor.md). There is no opam release yet.
 
 ## Planned features
 
-- Weld, wheel, and motor joints.
 - Joint threshold events.
 - Spatial queries and debug geometry.
 - Deterministic simulation tests and native C performance comparisons.

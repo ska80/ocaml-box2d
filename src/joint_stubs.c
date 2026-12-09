@@ -228,6 +228,15 @@ CAMLprim value ocaml_box2d_joint_is_kind(value handle, value owner, value token,
     case JOINT_PRISMATIC:
         expected = b2_prismaticJoint;
         break;
+    case JOINT_WELD:
+        expected = b2_weldJoint;
+        break;
+    case JOINT_WHEEL:
+        expected = b2_wheelJoint;
+        break;
+    case JOINT_MOTOR:
+        expected = b2_motorJoint;
+        break;
     default:
         CAMLreturn(Val_int(WRONG_JOINT_KIND));
     }

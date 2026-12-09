@@ -36,6 +36,7 @@ new physics engine.
 | [24-m2-transform-reads.md](24-m2-transform-reads.md) | M2 bulk transform reads, exit tests, and scalar comparison |
 | [25-m3-distance-joints.md](25-m3-distance-joints.md) | M3 distance joints, ownership, and simulation tests |
 | [26-m3-axis-joints.md](26-m3-axis-joints.md) | M3 revolute and prismatic joints, limits, motors, and springs |
+| [27-m3-weld-wheel-motor.md](27-m3-weld-wheel-motor.md) | M3 weld, wheel, and motor joints and simulation results |
 
 ## Reading rules
 

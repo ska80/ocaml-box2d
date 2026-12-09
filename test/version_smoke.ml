@@ -106,7 +106,32 @@ let check_version () =
             || Slider.current_translation slider <> Vec2.x (Body.position body)
             || Hinge.of_joint (Slider.to_joint slider) <> None
           then failwith "Wrong installed prismatic joint";
-          Joint.destroy (Slider.to_joint slider));
+          Joint.destroy (Slider.to_joint slider);
+          let module Weld = Joint.Weld in
+          let weld = Weld.create ~body_a:ground ~body_b:body (Weld.config ()) in
+          Weld.set_angular_tuning weld
+            (Weld.tuning ~hertz:2. ~damping_ratio:0.5);
+          if Weld.angular_settings weld <> (2., 0.5) then
+            failwith "Wrong installed weld joint";
+          Joint.destroy (Weld.to_joint weld);
+          let module Wheel = Joint.Wheel in
+          let wheel =
+            Wheel.create ~body_a:ground ~body_b:body
+              (Wheel.config ~motor:(Wheel.motor ~speed:1.5 ~max_torque:8.) ())
+          in
+          if Wheel.motor_settings wheel <> Some (1.5, 8.) then
+            failwith "Wrong installed wheel joint";
+          Joint.destroy (Wheel.to_joint wheel);
+          let module Motor = Joint.Motor in
+          let motor =
+            Motor.create ~body_a:ground ~body_b:body (Motor.config ())
+          in
+          let linear = Vec2.v 1. (-2.) in
+          Motor.set_velocity motor
+            (Motor.velocity ~linear ~angular:3. ~max_force:10. ~max_torque:8.);
+          if Motor.velocity_settings motor <> (linear, 3., 10., 8.) then
+            failwith "Wrong installed motor joint";
+          Joint.destroy (Motor.to_joint motor));
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

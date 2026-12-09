@@ -21,7 +21,8 @@
   contact_smoke
   transform_smoke
   joint_smoke
-  axis_joint_smoke)
+  axis_joint_smoke
+  weld_wheel_motor_smoke)
  (modules
   version_smoke
   world_smoke
@@ -34,7 +35,8 @@
   contact_smoke
   transform_smoke
   joint_smoke
-  axis_joint_smoke)
+  axis_joint_smoke
+  weld_wheel_motor_smoke)
  (libraries box2d)
  (modes native byte)
  (deps ../src/dllbox2d_stubs%{ext_dll})
@@ -104,4 +106,5 @@
     (run ./transform_smoke.exe)
     (run ./joint_smoke.exe)
     (run ./axis_joint_smoke.exe)
+    (run ./weld_wheel_motor_smoke.exe)
     (run ./runtime_smoke.exe)))))
