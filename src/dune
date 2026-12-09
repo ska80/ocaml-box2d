@@ -15,6 +15,7 @@
    axis_joint_stubs
    body_stubs
    contact_stubs
+   debug_stubs
    event_buffers
    joint_event_stubs
    joint_stubs

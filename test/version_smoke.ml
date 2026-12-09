@@ -155,9 +155,15 @@ let check_version () =
             || (Query.Hits.shapes buffer).{0} <> Shape.token target
             || Query.Hits.step_sequence buffer <> Some 2L
           then failwith "Wrong installed ray collector";
-          match Query.cast_ray_closest world ~origin ~translation () with
+          (match Query.cast_ray_closest world ~origin ~translation () with
           | Some hit when hit.shape_token = Shape.token target -> ()
           | _ -> failwith "Wrong installed closest ray query");
+          match Debug.capture ~capacity:8 world with
+          | Captured snapshot
+            when Debug.length snapshot = 4
+                 && Debug.step_sequence snapshot = Some 2L ->
+              ()
+          | _ -> failwith "Wrong installed debug snapshot");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

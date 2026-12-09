@@ -90,6 +90,18 @@ external query_row : int -> int64 * float array = "ocaml_box2d_test_query_row"
 external query_buffer_valid : bool -> 'a -> bool
   = "ocaml_box2d_test_query_buffer_valid"
 
+type debug_view =
+  | Record_debug_circle
+  | Mock_debug_primitives
+  | Bad_debug_polygon
+
+external use_debug_view : debug_view -> unit = "ocaml_box2d_test_use_debug_view"
+
+external debug_draws : unit -> int = "ocaml_box2d_test_debug_draws"
+
+external debug_circle : unit -> float * float * float * int
+  = "ocaml_box2d_test_debug_circle"
+
 module Hits = Query.Hits
 module Overlaps = Query.Overlaps
 module Distance = Joint.Distance
@@ -152,6 +164,8 @@ let test_gate () =
               Contact_hit.copy_into world (Contact_hit.create ~capacity:0));
           expect_busy "Event.Movement.copy_into" (fun () ->
               Movement.copy_into world (Movement.create ~capacity:0));
+          expect_busy "Debug.capture" (fun () ->
+              Debug.capture ~capacity:0 world);
           expect_busy "Query.cast_ray_closest" (fun () ->
               Query.cast_ray_closest world ~origin:Vec2.zero
                 ~translation:Vec2.zero ());
@@ -1191,6 +1205,91 @@ let test_query_invariant_failure () =
       expect_count 0)
     [ Bad_query_id; Bad_query_fraction ]
 
+let debug_capture world capacity =
+  match Debug.capture ~capacity world with
+  | Captured snapshot -> snapshot
+  | Need_capacity _ -> failwith "Unexpected debug capacity refusal"
+
+let test_native_debug_geometry () =
+  World.with_world sensor_config (fun world ->
+      let body =
+        Body.create world (Body.config ~position:(Vec2.v 4. 6.) ~angle:0.5 ())
+      in
+      ignore
+        (Shape.create body (Shape.config ())
+           (Geometry.circle ~center:(Vec2.v 0.25 0.5) ~radius:0.75));
+      let before = debug_draws () in
+      step world;
+      if debug_draws () <> before then
+        failwith "World.step collected debug geometry";
+      use_debug_view Record_debug_circle;
+      let snapshot = debug_capture world 1 in
+      let x, y, radius, color = debug_circle () in
+      if
+        Debug.length snapshot <> 1
+        || Debug.primitive snapshot 0
+           <> Debug.Circle { center = Vec2.v x y; radius; color; solid = true }
+      then failwith "Copied circle did not match the native drawing fixture";
+      let allocations = snapshot_resizes () in
+      use_debug_view Mock_debug_primitives;
+      if
+        Debug.capture ~capacity:0 world <> Need_capacity 5
+        || snapshot_resizes () <> allocations
+      then
+        failwith "Count-only debug capture allocated stage rows or counted text";
+      use_debug_view Mock_debug_primitives;
+      let snapshot = debug_capture world 5 in
+      let color = 0x12ab34 in
+      let vertices =
+        List.map
+          (fun (x, y) -> Vec2.v x y)
+          [ (10., 20.); (10., 22.); (9., 20.) ]
+      in
+      let expected =
+        Debug.
+          [
+            Polygon { vertices; radius = 0.; solid = false; color };
+            Polygon { vertices; radius = 0.125; solid = true; color };
+            Circle
+              { center = Vec2.v 1. (-2.); radius = 0.5; solid = false; color };
+            Transform { position = Vec2.v 10. 20.; cosine = 0.; sine = 1. };
+            Point { position = Vec2.v 2. 3.; size = 6.; color };
+          ]
+      in
+      if
+        List.init (Debug.length snapshot) (Debug.primitive snapshot) <> expected
+      then
+        failwith
+          "Debug rows lost native order, values, or ownership of vertices");
+  expect_count 0
+
+let test_debug_capture_failures () =
+  World.with_world sensor_config (fun world ->
+      ignore (query_circle world 2.);
+      let previous = debug_capture world 1 in
+      let row = Debug.primitive previous 0 in
+      fail_snapshot_resize ();
+      (match Debug.capture ~capacity:1 world with
+      | exception Out_of_memory -> ()
+      | _ -> failwith "Expected debug collector allocation failure");
+      if Debug.primitive previous 0 <> row || World.step_sequence world <> 0L
+      then
+        failwith "Debug OOM changed the earlier snapshot or advanced the world";
+      use_debug_view Bad_debug_polygon;
+      (match Debug.capture ~capacity:2 world with
+      | exception
+          Error { kind = Invalid_native_state; operation = "Debug.capture"; _ }
+        ->
+          ()
+      | _ -> failwith "Accepted an invalid polygon after a valid row");
+      step world;
+      let current = debug_capture world 1 in
+      if
+        Debug.primitive current 0 <> row
+        || Debug.step_sequence current <> Some 1L
+      then failwith "Could not recover after debug collector failure");
+  expect_count 0
+
 let () =
   test_gate ();
   test_scope ();
@@ -1218,5 +1317,7 @@ let () =
   test_invalid_query_buffers ();
   test_query_allocation_failure ();
   test_query_invariant_failure ();
+  test_native_debug_geometry ();
+  test_debug_capture_failures ();
   Gc.full_major ();
   print_endline "World gate and cleanup tests passed"

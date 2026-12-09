@@ -69,3 +69,23 @@ without presenting a partial result as complete.
 
 DEBUG-05. Keep diagnostic rendering optional. The normal simulation path must not collect debug
 geometry unless the caller requests it.
+
+`Debug.capture` copies geometry into an immutable snapshot. The caller sets a capacity in
+primitives. A polygon counts as one primitive. If the capacity is too small, the result gives the
+total required count and no snapshot. Retry against the same unmodified world. The binding stores at
+most the requested number of rows in its native collector before copying to OCaml.  Allocation
+failure or an invalid draw payload returns no snapshot and leaves the world usable.
+
+The snapshot preserves the order of the native geometry callbacks. This order can change as the
+world changes. It records the source world token and step sequence at capture time. The snapshot
+contains no live handles and can be read after world destruction or from another domain.
+
+Points and vertices use world coordinates. Circle and polygon rows preserve the native distinction
+between filled and outline primitives. Solid capsules, bounding boxes, and transforms have their own
+rows. Transforms preserve cosine and sine. Colors are integers in `0xRRGGBB` format with no alpha
+component. Point size is the native marker size, not a physical radius.
+
+The binding does not collect strings. Shapes are enabled by default. The caller can also request
+joints, shape bounds, contact markers, and center-of-mass geometry. Other native overlay flags
+remain at their defaults. The binding uses the native default drawing bounds and has no camera or
+rendering dependency.

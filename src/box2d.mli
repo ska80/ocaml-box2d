@@ -1296,6 +1296,67 @@ module Query : sig
       metadata follow the rules of [cast_ray_into]. *)
 end
 
+module Debug : sig
+  (** Copy renderer-independent drawing geometry. Only C code runs inside
+      Box2D's drawing callbacks. Text is not collected. *)
+
+  type config
+
+  val config :
+    ?shapes:bool ->
+    ?joints:bool ->
+    ?bounds:bool ->
+    ?contacts:bool ->
+    ?centers_of_mass:bool ->
+    unit ->
+    config
+  (** Draw shapes by default. Bounds, joints, contact markers, and
+      center-of-mass geometry are optional. No camera bounds are applied. *)
+
+  type color = int
+  (** Native color encoded as [0xRRGGBB], with no alpha component. *)
+
+  type primitive =
+    | Line of { a : Vec2.t; b : Vec2.t; color : color }
+    | Circle of { center : Vec2.t; radius : float; solid : bool; color : color }
+    | Capsule of { a : Vec2.t; b : Vec2.t; radius : float; color : color }
+    | Polygon of {
+        vertices : Vec2.t list;
+        radius : float;
+        solid : bool;
+        color : color;
+      }
+    | Point of { position : Vec2.t; size : float; color : color }
+    | Transform of { position : Vec2.t; cosine : float; sine : float }
+    | Bounds of { lower : Vec2.t; upper : Vec2.t; color : color }
+        (** Positions and radii use world coordinates and meters. Polygon
+            vertices retain the native counterclockwise order. Point size is the
+            native marker size, not a physical radius. *)
+
+  type snapshot
+  (** Immutable and independent of the world. Read it on any domain, even after
+      the source world changes or closes. *)
+
+  type capture_result = Captured of snapshot | Need_capacity of int
+
+  val capture : ?config:config -> capacity:int -> World.t -> capture_result
+  (** Copy current geometry on the owner domain in native callback order.
+      [capacity] is the maximum number of primitives to copy. A polygon counts
+      as one primitive. If the limit is too small, [Need_capacity] reports the
+      required count without returning partial data. Retry against the same
+      unmodified world. Capture does not advance the simulation. *)
+
+  val world_token : snapshot -> int64
+
+  val step_sequence : snapshot -> int64 option
+  (** The last advance at capture time, or [None] before stepping. *)
+
+  val length : snapshot -> int
+
+  val primitive : snapshot -> int -> primitive
+  (** Read a previously copied primitive. Indices start at zero. *)
+end
+
 module Transform_buffer : sig
   (** Copied current body transforms, not movement events. A manual transform
       change is visible without stepping the world. *)

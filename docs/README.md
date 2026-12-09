@@ -1,6 +1,6 @@
 # Specification index
 
-Version: 0.1 draft. Date: 2026-12-08. Status: M1 and M2 exit checks pass on the reference host.
+Version: 0.1 draft. Date: 2026-12-08. Status: M1, M2, and M3 exit checks pass on the reference host.
 
 This specification defines the first release of OCaml Box2D. It defines the binding contract, not a
 new physics engine.
@@ -39,6 +39,7 @@ new physics engine.
 | [27-m3-weld-wheel-motor.md](27-m3-weld-wheel-motor.md) | M3 weld, wheel, and motor joints and simulation results |
 | [28-m3-joint-threshold-events.md](28-m3-joint-threshold-events.md) | M3 joint thresholds, copied events, and transfer measurements |
 | [29-m3-spatial-queries.md](29-m3-spatial-queries.md) | M3 ray casts, AABB candidates, shape casts, and query measurements |
+| [30-m3-debug-geometry.md](30-m3-debug-geometry.md) | M3 debug snapshots, capture measurements, and exit checks |
 
 ## Reading rules
 

@@ -1,6 +1,7 @@
 (executables
  (names
   contact_transfer
+  debug_capture
   joint_threshold_transfer
   query_casts
   transform_reads)

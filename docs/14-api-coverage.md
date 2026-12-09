@@ -61,7 +61,7 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 | Closest and all-hit ray casts | `b2World_CastRayClosest`, `b2World_CastRay`, `b2DefaultQueryFilter`. | Implemented. [Query tests](29-m3-spatial-queries.md) compare native hit data, initial overlap, and ordering. |
 | AABB overlaps | `b2World_OverlapAABB`. Copy candidate tokens, not exact intersections. | Implemented. Tests cover broad-phase candidates, ordering, and capacity retry. |
 | Shape casts | `b2MakeOffsetProxy`, `b2World_CastShape`. | Implemented. Tests cover geometry validation, rotation before casting, and copied native hits. |
-| Debug geometry | `b2DefaultDebugDraw`, `b2World_Draw`. The callbacks stay in C. | `TEST-08`, `TEST-12`: copied geometry and collector failure. |
+| Debug geometry | `b2DefaultDebugDraw`, `b2World_Draw`. The callbacks stay in C. | Implemented. [Debug tests](30-m3-debug-geometry.md) cover copied lines, circles, capsules, polygons, points, transforms, and bounds. Tests also cover capacity and collector failure. Text is not collected. |
 
 M4 adds matched native tests and benchmarks. It does not expose native replay or snapshot APIs.
 

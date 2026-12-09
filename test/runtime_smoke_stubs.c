@@ -573,3 +573,84 @@ CAMLprim value ocaml_box2d_test_query_buffer_valid(value hits, value buffer) {
     CAMLparam2(hits, buffer);
     CAMLreturn(Val_bool(box2d_query_buffer_valid(buffer, Bool_val(hits))));
 }
+
+/* Matches debug_view in runtime_smoke.ml. */
+enum debug_view { RECORD_DEBUG_CIRCLE, MOCK_DEBUG_PRIMITIVES, BAD_DEBUG_POLYGON, NATIVE_DRAW };
+static _Thread_local enum debug_view next_debug_view = NATIVE_DRAW;
+static _Thread_local unsigned int    debug_draws;
+static _Thread_local struct {
+    b2Pos      center;
+    float      radius;
+    b2HexColor color;
+} debug_circle;
+static _Thread_local bool recorded_circle;
+void                      __real_b2World_Draw(b2WorldId id, b2DebugDraw* draw);
+
+static void record_debug_circle(b2WorldTransform transform, b2Vec2 center, float radius,
+                                b2HexColor color, void* context) {
+    (void)context;
+    if (recorded_circle) abort();
+    recorded_circle     = true;
+    debug_circle.center = b2TransformWorldPoint(transform, center);
+    debug_circle.radius = radius;
+    debug_circle.color  = color;
+}
+
+void __wrap_b2World_Draw(b2WorldId id, b2DebugDraw* draw) {
+    ++debug_draws;
+    enum debug_view view = next_debug_view;
+    next_debug_view      = NATIVE_DRAW;
+    if (view == NATIVE_DRAW || view == RECORD_DEBUG_CIRCLE) {
+        if (view == RECORD_DEBUG_CIRCLE) {
+            b2DebugDraw native        = b2DefaultDebugDraw();
+            native.DrawSolidCircleFcn = record_debug_circle;
+            recorded_circle           = false;
+            __real_b2World_Draw(id, &native);
+        }
+        __real_b2World_Draw(id, draw);
+        return;
+    }
+    const b2WorldTransform transform = {
+        .p = {10.0f,     20.0f    },
+          .q = {.c = 0.0f, .s = 1.0f}
+    };
+    const b2HexColor color      = (b2HexColor)0x12ab34;
+    b2Vec2           vertices[] = {
+        {0.0f, 0.0f},
+        {2.0f, 0.0f},
+        {0.0f, 1.0f}
+    };
+    draw->DrawPolygonFcn(transform, vertices, 3, color, draw->context);
+    if (view == BAD_DEBUG_POLYGON) {
+        draw->DrawPolygonFcn(transform, vertices, B2_MAX_POLYGON_VERTICES + 1, color,
+                             draw->context);
+        return;
+    }
+    draw->DrawSolidPolygonFcn(transform, vertices, 3, 0.125f, color, draw->context);
+    /* Replace the callback's storage before the binding marshals any OCaml row. */
+    vertices[0] = vertices[1] = vertices[2] = (b2Vec2){NAN, NAN};
+    draw->DrawStringFcn(b2Pos_zero, "Ignored text", color, draw->context);
+    draw->DrawCircleFcn((b2Pos){1.0f, -2.0f}, 0.5f, color, draw->context);
+    draw->DrawTransformFcn(transform, draw->context);
+    draw->DrawPointFcn((b2Pos){2.0f, 3.0f}, 6.0f, color, draw->context);
+}
+
+CAMLprim value ocaml_box2d_test_use_debug_view(value view) {
+    next_debug_view = (enum debug_view)Int_val(view);
+    return Val_unit;
+}
+
+CAMLprim value ocaml_box2d_test_debug_draws(value unit) {
+    (void)unit;
+    return Val_long((intnat)debug_draws);
+}
+
+CAMLprim value ocaml_box2d_test_debug_circle(value unit) {
+    CAMLparam1(unit);
+    CAMLlocal3(x, y, radius);
+    if (!recorded_circle) caml_failwith("Native debug fixture did not draw a circle");
+    x      = caml_copy_double(debug_circle.center.x);
+    y      = caml_copy_double(debug_circle.center.y);
+    radius = caml_copy_double(debug_circle.radius);
+    CAMLreturn(caml_alloc_4(0, x, y, radius, Val_int(debug_circle.color)));
+}

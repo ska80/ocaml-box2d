@@ -24,7 +24,8 @@
   axis_joint_smoke
   weld_wheel_motor_smoke
   joint_event_smoke
-  query_smoke)
+  query_smoke
+  debug_smoke)
  (modules
   version_smoke
   world_smoke
@@ -40,7 +41,8 @@
   axis_joint_smoke
   weld_wheel_motor_smoke
   joint_event_smoke
-  query_smoke)
+  query_smoke
+  debug_smoke)
  (libraries box2d)
  (modes native byte)
  (deps ../src/dllbox2d_stubs%{ext_dll})
@@ -75,6 +77,8 @@
    -Wl,--wrap=b2World_CastShape
    -cclib
    -Wl,--wrap=b2World_OverlapAABB
+   -cclib
+   -Wl,--wrap=b2World_Draw
    -cclib
    -Wl,--wrap=box2d_publish_events
    -cclib
@@ -123,4 +127,5 @@
     (run ./weld_wheel_motor_smoke.exe)
     (run ./joint_event_smoke.exe)
     (run ./query_smoke.exe)
+    (run ./debug_smoke.exe)
     (run ./runtime_smoke.exe)))))

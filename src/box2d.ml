@@ -173,6 +173,9 @@ module World = struct
     | Invalid_query_buffer
     | Invalid_query_result
     | Query_allocation_failed
+    | Invalid_debug_capacity
+    | Invalid_debug_geometry
+    | Debug_allocation_failed
     | Value of 'a
   [@@warning "-37"]
 
@@ -243,7 +246,8 @@ module World = struct
     | Resource_creation_failed ->
         error operation Native_creation_failed "Box2D returned a null resource."
     | Registry_allocation_failed | Snapshot_allocation_failed
-    | Transform_allocation_failed | Query_allocation_failed ->
+    | Transform_allocation_failed | Query_allocation_failed
+    | Debug_allocation_failed ->
         raise Out_of_memory
     | Invalid_geometry ->
         invalid operation
@@ -297,6 +301,11 @@ module World = struct
     | Invalid_query_result ->
         error operation Invalid_native_state
           "Could not resolve a valid result from the native query."
+    | Invalid_debug_capacity ->
+        invalid operation "capacity is outside the supported range"
+    | Invalid_debug_geometry ->
+        error operation Invalid_native_state
+          "Box2D returned invalid debug geometry."
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -2321,6 +2330,135 @@ module Query = struct
     let request = Shape (input, geometry, angle) in
     World.result_value operation
       (hits_native world.native (domain_id ()) world.token request buffer)
+end
+
+module Debug = struct
+  (* Field order matches debug_stubs.c. *)
+  type config = {
+    shapes : bool option;
+    joints : bool option;
+    bounds : bool option;
+    contacts : bool option;
+    centers_of_mass : bool option;
+  }
+
+  let config ?shapes ?joints ?bounds ?contacts ?centers_of_mass () =
+    { shapes; joints; bounds; contacts; centers_of_mass }
+
+  let default_config = config ()
+
+  type color = int
+
+  type primitive =
+    | Line of { a : Vec2.t; b : Vec2.t; color : color }
+    | Circle of { center : Vec2.t; radius : float; solid : bool; color : color }
+    | Capsule of { a : Vec2.t; b : Vec2.t; radius : float; color : color }
+    | Polygon of {
+        vertices : Vec2.t list;
+        radius : float;
+        solid : bool;
+        color : color;
+      }
+    | Point of { position : Vec2.t; size : float; color : color }
+    | Transform of { position : Vec2.t; cosine : float; sine : float }
+    | Bounds of { lower : Vec2.t; upper : Vec2.t; color : color }
+
+  type snapshot = {
+    world_token : int64;
+    step_sequence : int64 option;
+    primitives : primitive array;
+  }
+
+  type capture_result = Captured of snapshot | Need_capacity of int
+
+  type native
+
+  (* Constructor order matches debug_stubs.c. *)
+  type native_kind =
+    | Native_line
+    | Native_circle
+    | Native_capsule
+    | Native_polygon
+    | Native_point
+    | Native_transform
+    | Native_bounds
+  [@@warning "-37"]
+
+  type native_capture_result =
+    | Native_capture of native
+    | Native_need_capacity of int
+  [@@warning "-37"]
+
+  external capture_native :
+    World.native ->
+    int ->
+    config ->
+    int ->
+    native_capture_result World.call_result = "ocaml_box2d_debug_capture"
+
+  external metadata_native : native -> int * int64
+    = "ocaml_box2d_debug_metadata"
+
+  external row_native :
+    native -> int -> native_kind * bool * color * float array
+    = "ocaml_box2d_debug_row"
+
+  external release_native : native -> unit = "ocaml_box2d_debug_release"
+
+  let decode native i =
+    let kind, solid, color, values = row_native native i in
+    let point j = Vec2.v values.(j) values.(j + 1) in
+    match kind with
+    | Native_line -> Line { a = point 0; b = point 2; color }
+    | Native_circle ->
+        Circle { center = point 0; radius = values.(2); solid; color }
+    | Native_capsule ->
+        Capsule { a = point 0; b = point 2; radius = values.(4); color }
+    | Native_polygon ->
+        let rec vertices j acc =
+          if j < 1 then acc else vertices (j - 2) (point j :: acc)
+        in
+        Polygon
+          {
+            vertices = vertices (Array.length values - 2) [];
+            radius = values.(0);
+            solid;
+            color;
+          }
+    | Native_point -> Point { position = point 0; size = values.(2); color }
+    | Native_transform ->
+        Transform { position = point 0; cosine = values.(2); sine = values.(3) }
+    | Native_bounds -> Bounds { lower = point 0; upper = point 2; color }
+
+  let capture ?(config = default_config) ~capacity (world : World.t) =
+    let operation = "Debug.capture" in
+    if capacity < 0 || capacity > Sys.max_array_length then
+      invalid operation "capacity is outside the supported range";
+    match
+      World.result_value operation
+        (capture_native world.native (domain_id ()) config capacity)
+    with
+    | Native_need_capacity needed -> Need_capacity needed
+    | Native_capture native ->
+        Fun.protect
+          ~finally:(fun () -> release_native native)
+          (fun () ->
+            let count, sequence = metadata_native native in
+            let step_sequence = if sequence = 0L then None else Some sequence in
+            Captured
+              {
+                world_token = world.token;
+                step_sequence;
+                primitives = Array.init count (decode native);
+              })
+
+  let world_token snapshot = snapshot.world_token
+
+  let step_sequence snapshot = snapshot.step_sequence
+
+  let length snapshot = Array.length snapshot.primitives
+
+  let primitive snapshot i = snapshot.primitives.(i)
 end
 
 module Transform_buffer = struct
