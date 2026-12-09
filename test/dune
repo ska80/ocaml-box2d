@@ -37,13 +37,17 @@
     -Wextra
     -Wpedantic))))
 
-; The systhreads test runs under runtest. See docs/16-m1-worlds.md for sanitizer scope.
+; Finish OCaml runtime cleanup before LeakSanitizer checks for leaks.
 
 (rule
  (alias sanitizer)
  (enabled_if
   (= %{profile} sanitize))
  (action
-  (progn
-   (run ./version_smoke.exe)
-   (run ./world_smoke.exe))))
+  (setenv
+   OCAMLRUNPARAM
+   "%{env:OCAMLRUNPARAM=},c=1"
+   (progn
+    (run ./version_smoke.exe)
+    (run ./world_smoke.exe)
+    (run ./runtime_smoke.exe)))))

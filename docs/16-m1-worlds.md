@@ -41,16 +41,27 @@ precision and kept upstream `-ffp-contract=off`. See [M0 build details](15-m0-ev
 accepted the C stubs in a syntax check. The Dune tests also passed against the Clang-built Box2D
 library with the GCC-built OCaml switch.
 
+## Sanitizer follow-up
+
+On 2026-12-09, with the locked OCaml 5.5.2 compiler on base commit `f3cff9d`, a local loop
+reproduced CI's 40-byte mutex report on run 56 of `world_smoke`. An OCaml-only control ran
+`Domain.spawn`, `Domain.join`, and `Gc.full_major`. It reported the same 40-byte mutex allocation
+and a 48-byte condition variable. The control did not link Box2D.
+
+For `TEST-11`, the `@sanitizer` alias now appends `c=1` to `OCAMLRUNPARAM`. This [OCaml runtime
+option](https://ocaml.org/manual/5.5/runtime.html) runs full cleanup at process exit.  It keeps leak
+detection active. The alias now includes `runtime_smoke` as well as the version and world tests.
+
+With cleanup enabled, 200 world runs, 160 system-thread runs, and 100 OCaml-only control runs
+passed. A separate program with a deliberate 193-byte C leak still failed. The full sanitizer alias
+passed with the Debug Box2D build. The hosted workflow has not rerun with this change.
+
 ## Limits
 
 - The runtime loader test preloads a fixture that aborts if world setup starts. The fixture supplies
   the single-precision creation symbol for the double-precision case. This lets the bytecode loader
   finish so the test can exercise the binding's precision check.
-- The sanitizer alias excludes `runtime_smoke` because it uses the OCaml system-thread library.
-  LeakSanitizer reported 208 bytes at process exit in both that test and an OCaml-only control.  The
-  control starts and joins a thread and a domain, then runs a major collection. The reports named
-  `st_event_create`, `sync_mutex_create`, and `caml_ba_alloc`. No suppression is in use.
-- The ordinary test suite still runs the system-thread test. The sanitizer world tests run a major
-  collection before exit so they exercise the finalizer for the binding's control storage.
+- The tests still run a major collection before exit to exercise the finalizer for binding control
+  storage. The full shutdown option applies only to the sanitizer alias. No suppression is in use.
 - Empty-world steps do not show parallel speedup or collision behavior. No benchmark applies to this
   slice. Binding allocation failure injection and failed-world recovery tests remain pending.
