@@ -10,12 +10,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/empty" "$work/pkgconfig" "$work/include" "$work/replacement"
 
-# Build the runtime test against the valid installation, not the replacements.
-dune build test/version_smoke.exe test/version_smoke.bc
-
 expect_config_failure() {
     if PKG_CONFIG_PATH="$1" PKG_CONFIG_LIBDIR="$1" \
-        dune build --build-dir "$work/build" @all >"$work/log" 2>&1; then
+        dune build config/c_flags.sexp >"$work/log" 2>&1; then
         printf 'Configuration accepted an input that must fail: %s\n' "$2" >&2
         exit 1
     fi
@@ -40,7 +37,7 @@ expect_config_failure "$work/empty" 'pkg-config --modversion box2d failed.'
 # A successful probe must not hide a later change to the same .pc file.
 write_pc 3.2.0 "$includedir" "$libdir"
 PKG_CONFIG_PATH="$work/pkgconfig" PKG_CONFIG_LIBDIR="$work/pkgconfig" \
-    dune build --build-dir "$work/build" @all
+    dune build config/c_flags.sexp
 write_pc 3.2.1 "$includedir" "$libdir"
 expect_config_failure "$work/pkgconfig" 'pkg-config reports Box2D 3.2.1, but 3.2.0 is required.'
 
@@ -69,13 +66,19 @@ build_runtime_override() {
 build_runtime_override wrong-version.so -DTEST_WRONG_VERSION
 build_runtime_override guard-creation.so
 
+# Build against the valid library and resolve the locked interpreter before
+# changing the loader environment. The replacements are used only at runtime.
+dune build test/version_smoke.exe test/version_smoke.bc
+ocamlrun=$(dune exec -- sh -ec 'command -v ocamlrun')
+build_dir=${DUNE_BUILD_DIR:-_build}/default
+
 expect_runtime_failure() {
     printf 'Native runtime: '
     LD_LIBRARY_PATH="$1${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LD_PRELOAD="$work/replacement/$2" \
-        _build/default/test/version_smoke.exe --expect-incompatible "$3"
+        "$build_dir/test/version_smoke.exe" --expect-incompatible "$3"
     printf 'Dynamic bytecode runtime: '
     LD_LIBRARY_PATH="$1${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LD_PRELOAD="$work/replacement/$2" \
-        ocamlrun -I _build/default/src _build/default/test/version_smoke.bc --expect-incompatible "$3"
+        "$ocamlrun" -I "$build_dir/src" "$build_dir/test/version_smoke.bc" --expect-incompatible "$3"
 }
 
 expect_runtime_failure "$libdir" wrong-version.so 'Loaded Box2D 3.2.1, but 3.2.0 is required.'

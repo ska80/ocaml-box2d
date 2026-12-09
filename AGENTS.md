@@ -6,6 +6,8 @@ Read `docs/README.md` and `docs/12-roadmap.md` before you change the project. Re
 specifications that apply to each change. Treat requirement IDs as acceptance criteria.
 
 - Implement one milestone at a time. Keep the public `.mli` files and tests in the same change.
+- Use the Dune executable on `PATH`. Manage the project toolchain and dependencies with `dune.lock`,
+  not Opam.
 - Use OCaml 5 and native C17 stubs. Use only the Box2D 3.2.0 public API.
 - Keep native handles abstract. Enforce ownership, lifetime and domain rules before native calls.
 - Do not use OCaml callbacks from Box2D. Do not expose borrowed native memory.

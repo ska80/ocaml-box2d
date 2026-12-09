@@ -31,15 +31,20 @@ release yet.
 | CMake | 3.22 or later, for the Box2D build |
 | Platform | Linux x86-64 first |
 
-The opam package and Dune library name are `box2d`. The OCaml module name is `Box2d`.
+The Dune package and library name are `box2d`. The OCaml module name is `Box2d`.  Dune generates
+`box2d.opam` as release metadata.
 
 ## Install from source
+
+Make sure that Dune 3.25 or later is on `PATH`. [The lock directory](dune.lock/) pins OCaml 5.5.2
+and the project dependencies. Dune downloads and builds them on the first build. You do not need an
+Opam switch or a system OCaml compiler. If you change dependencies, run `dune pkg lock`.
 
 On Debian, install the host tools:
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential cmake git ninja-build pkg-config opam
+sudo apt-get install build-essential cmake git ninja-build pkg-config curl bzip2 xz-utils patch
 ```
 
 ### Install Box2D
@@ -68,23 +73,29 @@ Make sure that the version command reports `3.2.0`. The compiler flags must not 
 
 ### Build and install the OCaml library
 
-Select an opam switch with OCaml 5.5.2. Run these commands in the same shell:
+From the root of this repository, validate the lock directory and build the library:
 
 ```sh
-opam install . --deps-only --with-test
+dune pkg validate-lockdir
 dune build @all
 dune runtest
 dune build @install
-dune install --prefix "$(opam var prefix)" box2d
+```
+
+To install the binding outside the checkout, set `PREFIX` to an absolute installation path. Use
+`dune exec` to select the locked compiler. `--pkg=disabled` applies only to the install copy.
+
+```sh
+dune exec -- dune install --pkg=disabled --prefix "$PREFIX" box2d
 ```
 
 If Dune builds against `.box2d/`, the build records the path to that Box2D library. If you move the
 checkout, rebuild the binding. If you use Box2D from another prefix, keep its library directory on
 `LD_LIBRARY_PATH` unless the system loader already finds it.
 
-If you install the OCaml package outside opam, set `OCAMLPATH` to that prefix's `lib` directory when
-you build a consumer.  To run a `.bc` file directly, give `ocamlrun -I` the path to `lib/stublibs`
-under the install prefix.  This directory contains `dllbox2d_stubs.so`.
+If you build a program against the installed package, use the same OCaml compiler. Set `OCAMLPATH`
+to `$PREFIX/lib`. To run bytecode with the locked interpreter, run `dune exec -- ocamlrun -I
+"$PREFIX/lib/stublibs" /path/to/main.bc` from the binding checkout.
 
 ## Get started
 

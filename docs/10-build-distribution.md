@@ -2,8 +2,9 @@
 
 ## Build requirements
 
-BUILD-01. Use a Dune project with explicit opam dependencies and native C stubs. Target OCaml 5.5 or
-later within OCaml 5.x and Dune 3.25 or later.
+BUILD-01. Use the Dune executable on `PATH` and keep the toolchain and dependencies in `dune.lock/`.
+Use Dune to build them without an Opam switch. Pin OCaml 5.5.2 in the reference lock directory.
+Target OCaml 5.5 or later within OCaml 5.x and Dune 3.25 or later. Keep native C stubs.
 
 BUILD-02. Use `dune-configurator` and `pkg-config` to find Box2D. Do not hard-code include or
 library paths. Accept user search paths through the standard environment variables. If the workspace
@@ -36,9 +37,9 @@ a clean installation outside the source tree. Document loader search paths. If c
 executables and the bytecode stubs. This lets checkout commands run without setting
 `LD_LIBRARY_PATH`. The environment can still override the loader search path.
 
-BUILD-07. Use a single opam package and Dune library named `box2d`, with module `Box2d`. Review
-package name availability before publication. Do not claim that the package is registered until
-publication succeeds.
+BUILD-07. Use a single Dune package and library named `box2d`, with module `Box2d`. Generate
+`box2d.opam` as release metadata, not as a build prerequisite. Review the package name before
+publication. Do not claim that the package is registered until publication succeeds.
 
 BUILD-08. Pin native source tags and record the resolved commit in CI. Preserve upstream compiler
 settings for deterministic floating-point behavior. Record compiler and linker versions.
@@ -46,7 +47,9 @@ settings for deterministic floating-point behavior. Record compiler and linker v
 ## CI matrix
 
 Linux jobs use a Debian 13 (`debian:trixie-slim`) container to match the reference host. The GitHub
-runner hosts the container. Install GnuPG before `setup-ocaml` so it can verify the opam signature.
+runner hosts the container. Install the prebuilt Dune 3.25.0 executable and verify its SHA-256
+checksum. Validate the lock directory before building. Use the same locked toolchain as local builds
+so CI does not need a separate compiler switch.
 
 | Job | Required for 0.1 |
 | --- | --- |

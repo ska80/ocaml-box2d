@@ -5,7 +5,7 @@ complete from a plan alone.
 
 ## M0: Build foundation
 
-- Create the Dune project, opam metadata and private C stub library.
+- Create the Dune project, lock directory, release metadata, and private C stub library.
 - Implement native discovery, the ABI probe and runtime version validation.
 - Add CI, a minimal native and bytecode consumer, and the coverage matrix.
 

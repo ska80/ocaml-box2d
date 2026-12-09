@@ -54,12 +54,28 @@ installed the updated CI dependencies. GnuPG verified the published Linux opam 2
 its signature and the key expected by `setup-ocaml`. `actionlint` passed. The updated hosted
 workflow has not run yet.
 
+## Dune-only recheck
+
+On 2026-12-09, the recheck for `BUILD-01`, `BUILD-06`, and `BUILD-09` used the checkout on base
+commit `ecf33c8`. No Opam executable or system OCaml compiler was on `PATH`. Dune 3.25.0 validated
+the lock and built OCaml 5.5.2 with GCC 14.2.0 on the reference Debian 13 host. It also built the
+locked `dune-configurator` 3.25.0.
+
+`dune build @all @install`, `dune runtest`, and the empty-world example passed. Both installed
+consumers, the incompatible-library checks, and `@sanitizer` passed with the locked toolchain.  The
+prebuilt Dune archive used by CI matched the pinned checksum and validated the lock directory.
+
+A fresh `debian:trixie-slim` container ran the Clang release steps from the workflow. No Opam or
+OCaml was installed in the container at the start. Dune built OCaml 5.5.2 with Clang 19.1.7, and the
+Box2D build, example, tests, and installed consumers passed. The hosted workflow has not run yet.
+
 ## Reproduce the checks
 
-Install the reference library as shown in the [README](../README.md). Run the commands from the root
-of this repository with the reference opam switch active.
+Install the reference library as shown in the [README](../README.md). Run these commands from the
+root of this repository. Dune selects the compiler and dependencies from `dune.lock/`.
 
 ```sh
+dune pkg validate-lockdir
 dune build @all
 dune runtest
 dune build @install
@@ -83,7 +99,8 @@ LD_LIBRARY_PATH="$SANITIZE_PREFIX/lib" \
 - The sanitizer test calls the version stub only. It does not exercise world operations.  GCC warned
   about worker name formatting in upstream `scheduler.c` in Debug mode.
 - The runtime check before world creation remains for M1. M0 has no world creation API.
-- The Clang test used the GCC-built OCaml switch. The full Clang job and OCaml 5.5.2 job await CI.
+- The original Clang comparison used the GCC-built OCaml switch. The Dune-only recheck used Clang
+  for both the compiler and Box2D. Hosted CI still needs to run.
 - Static Box2D linking and other platforms are not qualified. Use native install paths without
   spaces.
 - No simulation benchmarks apply to M0. Add the performance alias when there is a workload to run.

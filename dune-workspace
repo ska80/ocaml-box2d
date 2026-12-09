@@ -1,0 +1,10 @@
+(lang dune 3.25)
+
+(pkg enabled)
+
+(lock_dir
+ (constraints
+  (ocaml
+   (= 5.5.2))
+  (dune-configurator
+   (= 3.25.0))))

@@ -19,7 +19,8 @@ jobs:
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
-      OPAMROOTISOK: "1"
+      DUNE_CI_VERSION: "3.25.0"
+      DUNE_CACHE_STORAGE_MODE: copy
     steps:
       - name: Install system dependencies
         env:
@@ -27,25 +28,37 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git gnupg bzip2 rsync unzip xz-utils zstd \
+            ca-certificates curl git bzip2 unzip xz-utils zstd \
             build-essential clang cmake m4 ninja-build patch pkg-config
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Trust the checkout in the job container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: ocaml/setup-ocaml@v3
+      - name: Cache Dune build artifacts
+        uses: actions/cache@v4
         with:
-          ocaml-compiler: ${{ matrix.ocaml }}
-          cache-prefix: box2d-v1-debian-13-${{ matrix.cc }}
-          # The job container blocks Bubblewrap's network setup.
-          opam-disable-sandboxing: true
-      - name: Install OCaml dependencies
+          path: ~/.cache/dune
+          key: box2d-dune-${{ env.DUNE_CI_VERSION }}-trixie-${{ runner.arch }}-${{ matrix.cc }}-${{ hashFiles('dune.lock/**') }}
+      - name: Install prebuilt Dune
         run: |
-          opam install . --deps-only --with-test --yes
-          opam exec -- ocamlc -version
-          opam exec -- ocamlc -config-var c_compiler | grep -F "$CC"
-          opam exec -- dune --version
+          platform=x86_64-unknown-linux-musl
+          release="dune-$DUNE_CI_VERSION-$platform"
+          archive="$RUNNER_TEMP/$release.tar.gz"
+          bin_dir="$RUNNER_TEMP/box2d-dune/bin"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "https://get.dune.build/$DUNE_CI_VERSION/$platform/$release.tar.gz" --output "$archive"
+          printf '%s  %s\n' \
+            74c11675dda3db7e4ce8ebaecc63b979f566712d346300b93e66053f6afa27f2 "$archive" | sha256sum --check
+          mkdir -p "$bin_dir"
+          tar -xzf "$archive" --strip-components=1 -C "$bin_dir" "$release/dune"
+          test "$("$bin_dir/dune" --version)" = "$DUNE_CI_VERSION"
+          printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
+      - name: Validate the locked compiler
+        run: |
+          dune pkg validate-lockdir
+          test "$(dune exec -- ocamlc -version)" = "${{ matrix.ocaml }}"
+          dune exec -- ocamlc -config-var c_compiler | grep -F "$CC"
       - name: Build and install Box2D
         env:
           VARIANT: ${{ matrix.variant }}
@@ -60,17 +73,17 @@ jobs:
       - name: Build, test and run installed consumers
         if: matrix.variant == 'release'
         run: |
-          opam exec -- env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH dune exec examples/empty_world.exe
-          opam exec -- dune build @all
-          opam exec -- dune runtest
-          opam exec -- dune build @install
-          opam exec -- sh scripts/installed-consumers.sh
+          env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH dune exec examples/empty_world.exe
+          dune build @all
+          dune runtest
+          dune build @install
+          sh scripts/installed-consumers.sh
       - name: Reject incompatible headers and libraries
         if: matrix.ocaml == '5.5.2' && matrix.cc == 'gcc' && matrix.variant == 'release'
         run: |
           double_prefix="$PWD/.box2d/double"
           sh scripts/install-box2d.sh "$double_prefix" double
-          opam exec -- sh scripts/reject-incompatible.sh "$double_prefix"
+          sh scripts/reject-incompatible.sh "$double_prefix"
       - name: Run native smoke test with assertions, ASan and UBSan
         if: matrix.variant == 'sanitize'
-        run: opam exec -- dune build --build-dir _build-sanitize --profile sanitize @sanitizer
+        run: dune build --profile sanitize @sanitizer
