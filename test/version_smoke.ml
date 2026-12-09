@@ -11,7 +11,8 @@ let check_version () =
           let filter = Filter.v ~category_bits:Int64.min_int () in
           let shape =
             Shape.create body
-              (Shape.config ~filter ~sensor_events:true ())
+              (Shape.config ~filter ~sensor_events:true ~contact_events:true
+                 ~hit_events:true ())
               (Geometry.circle ~center:Vec2.zero ~radius:0.5)
           in
           Shape.set_density shape 2.;
@@ -21,6 +22,11 @@ let check_version () =
               (Shape.config ~sensor:true ~sensor_events:true ())
               (Geometry.circle ~center:Vec2.zero ~radius:2.)
           in
+          let solid =
+            Shape.create ground (Shape.config ())
+              (Geometry.circle ~center:(Vec2.v (-0.95) 0.) ~radius:0.5)
+          in
+          Body.set_linear_velocity body (Vec2.v (-8.) 0.);
           World.step world ~dt:(1. /. 60.) ~substeps:4;
           if not (Body.equal body (Shape.body shape)) then
             failwith "Wrong shape owner";
@@ -43,7 +49,19 @@ let check_version () =
             Sensor.copy_into world overlaps <> Copied 1
             || (Sensor.sensors overlaps).{0} <> Shape.token sensor
             || (Sensor.visitors overlaps).{0} <> Shape.token shape
-          then failwith "Wrong installed sensor snapshot");
+          then failwith "Wrong installed sensor snapshot";
+          let module Hit = Event.Contact_hit in
+          let hits = Hit.create ~capacity:1 in
+          if
+            Hit.copy_into world hits <> Copied 1
+            || Event.Contact_begin.count world <> 1
+          then failwith "Wrong installed contact counts";
+          let a = (Hit.shapes_a hits).{0} and b = (Hit.shapes_b hits).{0} in
+          let first = Shape.token shape and second = Shape.token solid in
+          if
+            (not ((a = first && b = second) || (a = second && b = first)))
+            || (Hit.approach_speed hits).{0} <= 0.
+          then failwith "Wrong installed hit payload");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

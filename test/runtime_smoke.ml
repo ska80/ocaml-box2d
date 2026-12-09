@@ -13,6 +13,9 @@ external fail_snapshot_resize : unit -> unit
 
 external snapshot_resizes : unit -> int = "ocaml_box2d_test_snapshot_resizes"
 
+external snapshot_publications : unit -> int
+  = "ocaml_box2d_test_snapshot_publications"
+
 external invalidate_movement : unit -> unit
   = "ocaml_box2d_test_invalidate_movement"
 
@@ -26,9 +29,30 @@ external reuse_circle_id : unit -> unit = "ocaml_box2d_test_reuse_circle_id"
 external movement_buffer_valid : 'a -> bool
   = "ocaml_box2d_test_movement_buffer_valid"
 
+external contact_buffer_valid : bool -> 'a -> bool
+  = "ocaml_box2d_test_contact_buffer_valid"
+
+type contact_view =
+  | Without_ids
+  | Bad_hit
+  | Retired_hit
+  | Expired_end
+  | Missing_hit_array
+
+external use_contact_view : contact_view -> unit
+  = "ocaml_box2d_test_use_contact_view"
+
+external contact_row : int -> int -> int64 * int64 * float array
+  = "ocaml_box2d_test_contact_row"
+
+external last_circle_key : unit -> int64 = "ocaml_box2d_test_last_circle_key"
+
 module Movement = Event.Movement
 module Sensor_begin = Event.Sensor_begin
 module Sensor_end = Event.Sensor_end
+module Contact_begin = Event.Contact_begin
+module Contact_end = Event.Contact_end
+module Contact_hit = Event.Contact_hit
 
 exception Stop
 
@@ -68,6 +92,10 @@ let test_gate () =
               Sensor_begin.count world);
           expect_busy "Event.Sensor_end.copy_into" (fun () ->
               Sensor_end.copy_into world (Sensor_end.create ~capacity:0));
+          expect_busy "Event.Contact_begin.count" (fun () ->
+              Contact_begin.count world);
+          expect_busy "Event.Contact_hit.copy_into" (fun () ->
+              Contact_hit.copy_into world (Contact_hit.create ~capacity:0));
           expect_busy "Event.Movement.copy_into" (fun () ->
               Movement.copy_into world (Movement.create ~capacity:0));
           expect_busy "World.destroy" (fun () -> World.destroy world);
@@ -205,6 +233,38 @@ let test_invalid_buffer_layout () =
   reject "overflow" (mock max_int (Movement.x buffer) metadata);
   reject "metadata"
     (mock 2 (Movement.x buffer) (Array1.create int64 c_layout 2))
+
+let test_invalid_contact_buffer_layout () =
+  let open Bigarray in
+  let module Hit = Contact_hit in
+  let hit = Hit.create ~capacity:2 in
+  let touch = Contact_begin.create ~capacity:2 in
+  if not (contact_buffer_valid true hit && contact_buffer_valid false touch)
+  then failwith "Rejected a valid contact buffer";
+  if contact_buffer_valid true touch || contact_buffer_valid false hit then
+    failwith "Accepted the wrong contact buffer layout";
+  let metadata = Array1.create int64 c_layout 3 in
+  let mock capacity normal metadata =
+    ( capacity,
+      Hit.shapes_a hit,
+      Hit.shapes_b hit,
+      Hit.point_x hit,
+      Hit.point_y hit,
+      Hit.normal_x hit,
+      normal,
+      Hit.approach_speed hit,
+      metadata )
+  in
+  let reject tag buffer =
+    if contact_buffer_valid true buffer then
+      failwith ("Accepted invalid hit buffer: " ^ tag)
+  in
+  reject "layout" (mock 2 (Array1.create float32 fortran_layout 2) metadata);
+  reject "kind" (mock 2 (Array1.create int64 c_layout 2) metadata);
+  reject "dimension" (mock 2 (Array2.create float32 c_layout 2 1) metadata);
+  reject "length" (mock 2 (Array1.create float32 c_layout 1) metadata);
+  reject "overflow" (mock ((max_int / 36) + 1) (Hit.normal_y hit) metadata);
+  reject "metadata" (mock 2 (Hit.normal_y hit) (Array1.create int64 c_layout 2))
 
 let test_snapshot_reuse () =
   World.with_world config (fun world ->
@@ -400,17 +460,216 @@ let test_retained_shape_collision () =
       expect_failed_sensor_world world 0L);
   expect_count 0
 
+let contact_config =
+  World.config ~gravity:Vec2.zero ~sleep:false ~continuous:false ()
+
+let contact_disk = Geometry.circle ~center:Vec2.zero ~radius:0.5
+
+type fixture_shape = { shape : Shape.t; body : Body.t; native_key : int64 }
+
+let contact_scene world ~x ~gap ~speed ~contacts =
+  let make kind x config =
+    let body =
+      Body.create world (Body.config ~kind ~position:(Vec2.v x 0.) ())
+    in
+    let shape = Shape.create body config contact_disk in
+    { shape; body; native_key = last_circle_key () }
+  in
+  let a = make Static x (Shape.config ()) in
+  let b =
+    make Dynamic (x +. gap)
+      (Shape.config ~contact_events:contacts ~hit_events:true ())
+  in
+  Body.set_linear_velocity b.body (Vec2.v (-.speed) 0.);
+  (a, b)
+
+let test_native_contact_order () =
+  World.with_world contact_config (fun world ->
+      let a, b = contact_scene world ~x:0. ~gap:0.95 ~speed:8. ~contacts:true in
+      let c, d = contact_scene world ~x:10. ~gap:0.8 ~speed:6. ~contacts:true in
+      Body.set_transform d.body
+        (Transform.v ~position:(Vec2.v 10.6 0.6) ~angle:0.);
+      Body.set_linear_velocity d.body (Vec2.v (-4.) (-6.));
+      let fixture = [ a; b; c; d ] in
+      let token key =
+        let entry = List.find (fun shape -> shape.native_key = key) fixture in
+        Shape.token entry.shape
+      in
+      use_contact_view Without_ids;
+      step world;
+      let begins = Contact_begin.read world and hits = Contact_hit.read world in
+      if Array.length begins <> 2 || Array.length hits <> 3 then
+        failwith
+          "Lost a contact with no native contact ID, or dropped a duplicate";
+      if
+        not
+          (Array.exists
+             (fun (row : Contact_hit.row) -> row.normal_y <> 0.)
+             hits)
+      then failwith "Expected a non-horizontal hit normal";
+      Array.iteri
+        (fun i (row : Event.contact_event) ->
+          let a, b, _ = contact_row 0 i in
+          if (row.shape_a_token, row.shape_b_token) <> (token a, token b) then
+            failwith "Contact begin did not keep native order or shape roles")
+        begins;
+      Array.iteri
+        (fun i (row : Contact_hit.row) ->
+          let a, b, fields = contact_row 2 i in
+          if
+            (row.shape_a_token, row.shape_b_token) <> (token a, token b)
+            || [|
+                 row.point_x;
+                 row.point_y;
+                 row.normal_x;
+                 row.normal_y;
+                 row.approach_speed;
+               |]
+               <> fields
+          then failwith "Contact hit did not keep native order or payload")
+        hits;
+      (* End the contacts in reverse fixture order. The input arrays still
+         contain shape IDs, but neither contact nor shape needs to be live. *)
+      List.iter (fun entry -> Shape.destroy entry.shape) [ d; c; b; a ];
+      use_contact_view Without_ids;
+      step world;
+      let ends = Contact_end.read world in
+      if Array.length ends <> 2 then
+        failwith "Lost a contact end with no contact ID";
+      Array.iteri
+        (fun i (row : Event.contact_event) ->
+          let a, b, _ = contact_row 1 i in
+          if (row.shape_a_token, row.shape_b_token) <> (token a, token b) then
+            failwith "Contact end did not keep native order or shape roles")
+        ends);
+  expect_count 0
+
+let test_contact_snapshot_reuse () =
+  World.with_world contact_config (fun world ->
+      let _, b = contact_scene world ~x:0. ~gap:0.95 ~speed:8. ~contacts:true in
+      step world;
+      let replace shape =
+        Shape.destroy shape;
+        Body.set_transform b.body
+          (Transform.v ~position:(Vec2.v 0.95 0.) ~angle:0.);
+        let shape =
+          Shape.create b.body
+            (Shape.config ~contact_events:true ~hit_events:true ())
+            contact_disk
+        in
+        Body.set_linear_velocity b.body (Vec2.v (-8.) 0.);
+        step world;
+        if
+          Contact_begin.count world <> 1
+          || Contact_end.count world <> 1
+          || Contact_hit.count world <> 1
+        then failwith "Wrong event counts for contact storage reuse";
+        shape
+      in
+      let shape = replace (replace b.shape) in
+      let warmed = snapshot_resizes () in
+      let rec churn n shape = if n > 0 then churn (n - 1) (replace shape) in
+      churn 20 shape;
+      if snapshot_resizes () <> warmed then
+        failwith "Stable contact counts reallocated storage");
+  expect_count 0
+
+let expect_failed_contact_world world sequence published =
+  if World.step_sequence world <> sequence then
+    failwith "Contact failure lost the native advance";
+  if snapshot_publications () <> published then
+    failwith "Failed capture published a snapshot";
+  let reject f =
+    match f () with
+    | exception Error { kind = Failed_world; _ } -> ()
+    | _ -> failwith "A failed world exposed an event snapshot"
+  in
+  reject (fun () -> Movement.count world);
+  reject (fun () -> Sensor_begin.count world);
+  reject (fun () -> Contact_begin.count world);
+  reject (fun () -> Contact_end.read world);
+  reject (fun () ->
+      Contact_hit.copy_into world (Contact_hit.create ~capacity:1))
+
+let test_contact_allocation_failure () =
+  World.with_world contact_config (fun world ->
+      let _, b = contact_scene world ~x:0. ~gap:8. ~speed:0. ~contacts:false in
+      step world;
+      Body.set_transform b.body
+        (Transform.v ~position:(Vec2.v 0.95 0.) ~angle:0.);
+      Body.set_linear_velocity b.body (Vec2.v (-8.) 0.);
+      step world;
+      let buffer = Contact_hit.create ~capacity:1 in
+      if
+        Contact_hit.copy_into world buffer <> Copied 1
+        || Contact_begin.count world <> 0
+      then failwith "Expected only a hit before the contact allocation fault";
+      let previous = Contact_hit.rows buffer in
+      (* Both movement banks are warm. The unused hit bank needs storage. *)
+      ignore (contact_scene world ~x:10. ~gap:0.95 ~speed:8. ~contacts:false);
+      let published = snapshot_publications () in
+      fail_snapshot_resize ();
+      (match step world with
+      | exception Out_of_memory -> ()
+      | _ -> failwith "Expected contact capture allocation failure");
+      expect_failed_contact_world world 3L published;
+      if
+        Contact_hit.rows buffer <> previous
+        || Contact_hit.step_sequence buffer <> Some 2L
+      then failwith "Contact allocation fault changed the earlier caller copy");
+  expect_count 0
+
+let test_invalid_contact_view () =
+  let expect_fault world view sequence =
+    let published = snapshot_publications () in
+    use_contact_view view;
+    (match step world with
+    | exception
+        Error { kind = Invalid_native_state; operation = "World.step"; message }
+      when message = "Could not resolve a valid contact snapshot." ->
+        ()
+    | _ -> failwith "Accepted an invalid native contact snapshot");
+    expect_failed_contact_world world sequence published
+  in
+  List.iter
+    (fun view ->
+      World.with_world contact_config (fun world ->
+          ignore (contact_scene world ~x:0. ~gap:0.95 ~speed:8. ~contacts:true);
+          expect_fault world view 1L);
+      expect_count 0)
+    [ Bad_hit; Missing_hit_array ];
+  World.with_world contact_config (fun world ->
+      let _, b = contact_scene world ~x:0. ~gap:0.95 ~speed:0. ~contacts:true in
+      step world;
+      Shape.destroy b.shape;
+      expect_fault world Retired_hit 2L);
+  expect_count 0;
+  World.with_world contact_config (fun world ->
+      let _, b = contact_scene world ~x:0. ~gap:0.95 ~speed:0. ~contacts:true in
+      step world;
+      Shape.destroy b.shape;
+      step world;
+      if Contact_end.count world <> 1 then
+        failwith "Missing end event before expiry";
+      expect_fault world Expired_end 3L);
+  expect_count 0
+
 let () =
   test_gate ();
   test_scope ();
   test_contended_cleanup ();
   test_creation_failure ();
   test_invalid_buffer_layout ();
+  test_invalid_contact_buffer_layout ();
   test_snapshot_reuse ();
   test_snapshot_failure ();
   test_snapshot_identity_failure ();
   test_sensor_allocation_failure ();
   test_sensor_identity_failure ();
   test_retained_shape_collision ();
+  test_native_contact_order ();
+  test_contact_snapshot_reuse ();
+  test_contact_allocation_failure ();
+  test_invalid_contact_view ();
   Gc.full_major ();
   print_endline "World gate and cleanup tests passed"

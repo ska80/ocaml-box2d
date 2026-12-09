@@ -37,12 +37,10 @@ static void clear_world_storage(world_control* world) {
     box2d_clear_retired_shapes(world);
     box2d_registry_clear(&world->shapes);
     box2d_registry_clear(&world->bodies);
-    box2d_clear_events(&world->movement);
-    box2d_clear_events(&world->next_movement);
-    box2d_clear_events(&world->sensor_begin);
-    box2d_clear_events(&world->next_sensor_begin);
-    box2d_clear_events(&world->sensor_end);
-    box2d_clear_events(&world->next_sensor_end);
+    for (int i = 0; i < EVENT_FAMILY_COUNT; ++i) {
+        box2d_clear_events(&world->events[i]);
+        box2d_clear_events(&world->next_events[i]);
+    }
 }
 
 int box2d_live_world_count(void) {
@@ -80,17 +78,15 @@ CAMLprim value ocaml_box2d_world_alloc(value owner) {
     world->id     = b2_nullWorldId;
     world->failed = false;
     atomic_init(&world->live, false);
-    world->bodies            = (box2d_registry){0};
-    world->shapes            = (box2d_registry){0};
-    world->step_sequence     = 0;
-    world->retired_shapes    = NULL;
-    world->movement          = (box2d_event_snapshot){0};
-    world->next_movement     = (box2d_event_snapshot){0};
-    world->sensor_begin      = (box2d_event_snapshot){0};
-    world->next_sensor_begin = (box2d_event_snapshot){0};
-    world->sensor_end        = (box2d_event_snapshot){0};
-    world->next_sensor_end   = (box2d_event_snapshot){0};
-    World_control(handle)    = world;
+    world->bodies         = (box2d_registry){0};
+    world->shapes         = (box2d_registry){0};
+    world->step_sequence  = 0;
+    world->retired_shapes = NULL;
+    for (int i = 0; i < EVENT_FAMILY_COUNT; ++i) {
+        world->events[i]      = (box2d_event_snapshot){0};
+        world->next_events[i] = (box2d_event_snapshot){0};
+    }
+    World_control(handle) = world;
     CAMLreturn(handle);
 }
 
@@ -207,13 +203,13 @@ static enum call_result advance_world(world_control* world, intnat owner, double
     ++world->step_sequence;
     status = box2d_stage_movement(world);
     if (status == WORLD_OK) status = box2d_stage_sensors(world);
+    if (status == WORLD_OK) status = box2d_stage_contacts(world);
     if (status != WORLD_OK) {
         world->failed = true;
         return status;
     }
-    box2d_publish_events(&world->movement, &world->next_movement);
-    box2d_publish_events(&world->sensor_begin, &world->next_sensor_begin);
-    box2d_publish_events(&world->sensor_end, &world->next_sensor_end);
+    for (int i = 0; i < EVENT_FAMILY_COUNT; ++i)
+        box2d_publish_events(&world->events[i], &world->next_events[i]);
     box2d_clear_retired_shapes(world);
     return WORLD_OK;
 }

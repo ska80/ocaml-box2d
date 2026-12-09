@@ -47,7 +47,7 @@ enum call_result box2d_stage_movement(world_control* world) {
         return INVALID_MOVEMENT_SNAPSHOT;
 
     /* Stage the new snapshot so a failed capture cannot replace the old one. */
-    box2d_event_snapshot* next = &world->next_movement;
+    box2d_event_snapshot* next = &world->next_events[EVENT_MOVEMENT];
     if (events.moveCount > 0) {
         if (!box2d_reserve_events(next, (size_t)events.moveCount, MOVEMENT_ROW_BYTES))
             return SNAPSHOT_ALLOCATION_FAILED;
@@ -112,16 +112,17 @@ CAMLprim value ocaml_box2d_movement_count(value handle, value owner) {
     if (!box2d_gate_try_enter()) CAMLreturn(Val_int(WORLD_BUSY));
     const world_control* world  = World_control(handle);
     enum call_result     status = box2d_world_status(world, Long_val(owner));
-    int                  count  = status == WORLD_OK ? world->movement.count : 0;
+    int                  count  = status == WORLD_OK ? world->events[EVENT_MOVEMENT].count : 0;
     box2d_gate_leave();
     if (status != WORLD_OK) CAMLreturn(Val_int(status));
     CAMLreturn(caml_alloc_1(0, Val_int(count)));
 }
 
 static void copy_snapshot(const world_control* world, int64_t token, movement_destination dest) {
-    size_t count = (size_t)world->movement.count;
+    const box2d_event_snapshot* snapshot = &world->events[EVENT_MOVEMENT];
+    size_t                      count    = (size_t)snapshot->count;
     if (count != 0) {
-        movement_columns source = snapshot_columns(&world->movement);
+        movement_columns source = snapshot_columns(snapshot);
         memcpy(dest.columns.bodies, source.bodies, count * sizeof(int64_t));
         memcpy(dest.columns.x, source.x, count * sizeof(float));
         memcpy(dest.columns.y, source.y, count * sizeof(float));
@@ -129,7 +130,7 @@ static void copy_snapshot(const world_control* world, int64_t token, movement_de
         memcpy(dest.columns.sine, source.sine, count * sizeof(float));
         memcpy(dest.columns.fell_asleep, source.fell_asleep, count * sizeof(int32_t));
     }
-    box2d_write_event_metadata(dest.metadata, world->movement.count, token, world->step_sequence);
+    box2d_write_event_metadata(dest.metadata, snapshot->count, token, world->step_sequence);
 }
 
 CAMLprim value ocaml_box2d_movement_copy(value handle, value owner, value token, value buffer) {
@@ -150,7 +151,7 @@ CAMLprim value ocaml_box2d_movement_copy(value handle, value owner, value token,
         if (!read_destination(buffer, &dest)) {
             status = INVALID_MOVEMENT_BUFFER;
         } else {
-            count        = world->movement.count;
+            count        = world->events[EVENT_MOVEMENT].count;
             insufficient = (size_t)count > dest.capacity;
             if (!insufficient) copy_snapshot(world, Int64_val(token), dest);
         }

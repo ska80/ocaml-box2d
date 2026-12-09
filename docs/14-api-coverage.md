@@ -33,17 +33,17 @@ If the reported version or precision does not match, it raises `Box2d.Error` wit
 | Body awake and enabled state | `b2Body_IsAwake`, `b2Body_SetAwake`, `b2Body_EnableSleeping`, `b2Body_IsSleepingEnabled`, `b2Body_IsEnabled`, `b2Body_Enable`, `b2Body_Disable`. | Implemented. Tests cover sleeping, waking, and disabling while retaining shape identity. |
 | Body mass and inertia | `b2Body_GetMass`, `b2Body_GetRotationalInertia`, `b2Body_UpdateMassFromShapes`. | Implemented. Tests compare mass before and after circle changes. |
 | Shape lifetime and sensor setup | `b2DefaultShapeDef`, `b2DestroyShape`, `b2Shape_IsValid`, `b2Shape_GetBody`, `b2StoreShapeId`. | Implemented. [Body and circle tests](17-m1-bodies-circles.md) cover individual destruction, cascade, lookup, and absence of sensor collision response. Other shapes use the same registry. |
-| Shape density and event configuration | `b2Shape_GetDensity`, `b2Shape_SetDensity`, `b2ShapeDef` flags `enableContactEvents`, `enableHitEvents`, `enableSensorEvents`. | Density edits update and validate mass. Creation flags are supported. Event capture is pending. |
+| Shape density and event configuration | `b2Shape_GetDensity`, `b2Shape_SetDensity`, `b2ShapeDef` flags `enableContactEvents`, `enableHitEvents`, `enableSensorEvents`. | Density edits update and validate mass. Creation flags control the sensor, contact, and hit snapshots below. |
 
 ## M2: Events and bulk reads
 
 | Binding area | Tagged native entry points and types | Status and tests |
 | --- | --- | --- |
 | Movement | `b2World_GetBodyEvents`, `b2BodyMoveEvent`, `b2StoreBodyId`. | Implemented. [Movement tests](21-m2-movement.md) cover native order, sleep flags, copy boundaries, and capture failures. |
-| Contacts | `b2World_GetContactEvents`, `b2ContactBeginTouchEvent`, `b2ContactEndTouchEvent`, `b2ContactHitEvent`. | `TEST-06`, `TEST-07`: begin, end, hit, and destruction. |
+| Contacts | `b2World_GetContactEvents`, `b2ContactBeginTouchEvent`, `b2ContactEndTouchEvent`, `b2ContactHitEvent`. | Implemented. [Contact tests](23-m2-contact-events.md) cover native order and hit payload, destruction, capacity, and failed capture. The binding ignores native contact IDs. |
 | Sensors | `b2World_GetSensorEvents`, `b2SensorBeginTouchEvent`, `b2SensorEndTouchEvent`. | Implemented. [Sensor tests](22-m2-sensor-events.md) cover native order, destruction, capacity, and capture failures. |
-| Retained shape identity | `b2StoreShapeId` in [`id.h`][id], used privately. | Implemented for sensor snapshots. Tests cover expiry, direct and cascade destruction, and a retained-ID collision. |
-| Reusable buffers | Copied event fields and batched `b2Body_GetTransform` results. No borrowed storage. | Movement and sensor columns are implemented and tested. Contact buffers and batched transform reads are planned. |
+| Retained shape identity | `b2StoreShapeId` in [`id.h`][id], used privately. | Implemented for sensor and contact end snapshots. Tests cover expiry, direct and cascade destruction, and a retained-ID collision. |
+| Reusable buffers | Copied event fields and batched `b2Body_GetTransform` results. No borrowed storage. | Movement, sensor, and contact columns are implemented and tested. Batched transform reads are planned. |
 
 ## M3: Joints, queries and debug data
 

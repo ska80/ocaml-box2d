@@ -17,7 +17,8 @@
   shape_properties_smoke
   body_controls_smoke
   movement_smoke
-  sensor_smoke)
+  sensor_smoke
+  contact_smoke)
  (modules
   version_smoke
   world_smoke
@@ -26,7 +27,8 @@
   shape_properties_smoke
   body_controls_smoke
   movement_smoke
-  sensor_smoke)
+  sensor_smoke
+  contact_smoke)
  (libraries box2d)
  (modes native byte)
  (deps ../src/dllbox2d_stubs%{ext_dll})
@@ -49,6 +51,10 @@
    -Wl,--wrap=b2World_GetBodyEvents
    -cclib
    -Wl,--wrap=b2World_GetSensorEvents
+   -cclib
+   -Wl,--wrap=b2World_GetContactEvents
+   -cclib
+   -Wl,--wrap=box2d_publish_events
    -cclib
    -Wl,--wrap=b2CreateCircleShape))
  (foreign_stubs
@@ -82,4 +88,5 @@
     (run ./body_controls_smoke.exe)
     (run ./movement_smoke.exe)
     (run ./sensor_smoke.exe)
+    (run ./contact_smoke.exe)
     (run ./runtime_smoke.exe)))))

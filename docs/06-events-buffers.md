@@ -24,8 +24,10 @@ live entries or tombstones. Never query a destroyed shape for its body or materi
 EVT-06. If a required identity cannot be resolved, fail the capture and mark the world failed. Do
 not fabricate tokens. Preserve the step sequence for diagnostics.
 
-EVT-07. Contact IDs are transient native references. Do not expose them as live handles in this
-release. Copy the documented event payload. A begin event does not imply that a hit event exists.
+EVT-07. Contact IDs are native references that can expire after a step or mutation. Do not query,
+store or expose them. Copy the shape tokens and the documented hit fields. A begin event does not
+imply that a hit event exists. A hit can report an impulse from a speculative contact, which Box2D
+creates before the shapes touch.
 
 EVT-08. Event snapshots must remain readable after ordinary world mutations. They describe the
 completed step, not the current live state. Event tokens can refer to destroyed resources.

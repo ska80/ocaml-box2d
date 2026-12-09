@@ -157,6 +157,8 @@ module World = struct
     | Invalid_sensor_snapshot
     | Invalid_sensor_buffer
     | Retained_shape_collision
+    | Invalid_contact_snapshot
+    | Invalid_contact_buffer
     | Value of 'a
   [@@warning "-37"]
 
@@ -249,6 +251,11 @@ module World = struct
         invalid operation "invalid sensor buffer columns or capacity"
     | Retained_shape_collision ->
         error operation Invalid_native_state "Box2D reused a retained shape ID."
+    | Invalid_contact_snapshot ->
+        error operation Invalid_native_state
+          "Could not resolve a valid contact snapshot."
+    | Invalid_contact_buffer ->
+        invalid operation "invalid contact buffer columns or capacity"
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -1092,4 +1099,208 @@ module Event = struct
 
     let ending = true
   end)
+
+  type contact_event = { shape_a_token : int64; shape_b_token : int64 }
+
+  module type Contact_events = sig
+    type buffer
+
+    val create : capacity:int -> buffer
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+
+    val count : World.t -> int
+
+    val copy_into : World.t -> buffer -> copy_result
+
+    val shapes_a : buffer -> Movement.token_column
+
+    val shapes_b : buffer -> Movement.token_column
+
+    val rows : buffer -> contact_event array
+
+    val read : World.t -> contact_event array
+  end
+
+  (* Constructor order matches contact_stubs.c. *)
+  type contact_family = Begin | End | Hit
+
+  external contact_count_native :
+    World.native -> int -> contact_family -> int World.call_result
+    = "ocaml_box2d_contact_count"
+
+  let contact_count operation family (world : World.t) =
+    World.result_value operation
+      (contact_count_native world.native (domain_id ()) family)
+
+  module Contact_family (Family : sig
+    val name : string
+
+    val kind : contact_family
+  end) : Contact_events = struct
+    (* Field order matches the touch buffer in contact_stubs.c. *)
+    type buffer = {
+      capacity : int;
+      shapes_a : Movement.token_column;
+      shapes_b : Movement.token_column;
+      metadata : Movement.token_column;
+    }
+
+    external copy_native :
+      World.native ->
+      int ->
+      int64 ->
+      contact_family ->
+      buffer ->
+      copy_result World.call_result = "ocaml_box2d_contact_copy"
+
+    let create_operation = Family.name ^ ".create"
+
+    let count_operation = Family.name ^ ".count"
+
+    let copy_operation = Family.name ^ ".copy_into"
+
+    let create ~capacity =
+      check_capacity create_operation 16 capacity;
+      {
+        capacity;
+        shapes_a = Array1.create int64 c_layout capacity;
+        shapes_b = Array1.create int64 c_layout capacity;
+        metadata = create_metadata ();
+      }
+
+    let capacity buffer = buffer.capacity
+
+    let length buffer = Int64.to_int buffer.metadata.{0}
+
+    let world_token buffer = optional_metadata buffer.metadata 1
+
+    let step_sequence buffer = optional_metadata buffer.metadata 2
+
+    let shapes_a buffer = buffer.shapes_a
+
+    let shapes_b buffer = buffer.shapes_b
+
+    let count = contact_count count_operation Family.kind
+
+    let copy_into (world : World.t) buffer =
+      World.result_value copy_operation
+        (copy_native world.native (domain_id ()) world.token Family.kind buffer)
+
+    let rows buffer =
+      Array.init (length buffer) (fun i ->
+          {
+            shape_a_token = buffer.shapes_a.{i};
+            shape_b_token = buffer.shapes_b.{i};
+          })
+
+    let read = read_rows create count copy_into rows
+  end
+
+  module Contact_begin = Contact_family (struct
+    let name = "Event.Contact_begin"
+
+    let kind = Begin
+  end)
+
+  module Contact_end = Contact_family (struct
+    let name = "Event.Contact_end"
+
+    let kind = End
+  end)
+
+  module Contact_hit = struct
+    (* Field order matches the hit buffer in contact_stubs.c. *)
+    type buffer = {
+      capacity : int;
+      shapes_a : Movement.token_column;
+      shapes_b : Movement.token_column;
+      point_x : Movement.float_column;
+      point_y : Movement.float_column;
+      normal_x : Movement.float_column;
+      normal_y : Movement.float_column;
+      approach_speed : Movement.float_column;
+      metadata : Movement.token_column;
+    }
+
+    type row = {
+      shape_a_token : int64;
+      shape_b_token : int64;
+      point_x : float;
+      point_y : float;
+      normal_x : float;
+      normal_y : float;
+      approach_speed : float;
+    }
+
+    external copy_native :
+      World.native ->
+      int ->
+      int64 ->
+      contact_family ->
+      buffer ->
+      copy_result World.call_result = "ocaml_box2d_contact_copy"
+
+    let create ~capacity =
+      check_capacity "Event.Contact_hit.create" (16 + (5 * 4)) capacity;
+      {
+        capacity;
+        shapes_a = Array1.create int64 c_layout capacity;
+        shapes_b = Array1.create int64 c_layout capacity;
+        point_x = Array1.create float32 c_layout capacity;
+        point_y = Array1.create float32 c_layout capacity;
+        normal_x = Array1.create float32 c_layout capacity;
+        normal_y = Array1.create float32 c_layout capacity;
+        approach_speed = Array1.create float32 c_layout capacity;
+        metadata = create_metadata ();
+      }
+
+    let capacity buffer = buffer.capacity
+
+    let length buffer = Int64.to_int buffer.metadata.{0}
+
+    let world_token buffer = optional_metadata buffer.metadata 1
+
+    let step_sequence buffer = optional_metadata buffer.metadata 2
+
+    let shapes_a buffer = buffer.shapes_a
+
+    let shapes_b buffer = buffer.shapes_b
+
+    let point_x (buffer : buffer) = buffer.point_x
+
+    let point_y (buffer : buffer) = buffer.point_y
+
+    let normal_x (buffer : buffer) = buffer.normal_x
+
+    let normal_y (buffer : buffer) = buffer.normal_y
+
+    let approach_speed (buffer : buffer) = buffer.approach_speed
+
+    let count = contact_count "Event.Contact_hit.count" Hit
+
+    let copy_into (world : World.t) buffer =
+      World.result_value "Event.Contact_hit.copy_into"
+        (copy_native world.native (domain_id ()) world.token Hit buffer)
+
+    let rows buffer =
+      Array.init (length buffer) (fun i ->
+          {
+            shape_a_token = buffer.shapes_a.{i};
+            shape_b_token = buffer.shapes_b.{i};
+            point_x = buffer.point_x.{i};
+            point_y = buffer.point_y.{i};
+            normal_x = buffer.normal_x.{i};
+            normal_y = buffer.normal_y.{i};
+            approach_speed = buffer.approach_speed.{i};
+          })
+
+    let read = read_rows create count copy_into rows
+  end
 end

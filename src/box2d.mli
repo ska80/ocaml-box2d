@@ -114,7 +114,8 @@ module World : sig
       world. *)
 
   val step : t -> dt:float -> substeps:int -> unit
-  (** Advance the world once and capture movement and sensor events. Start with
+  (** Advance the world once and capture movement, sensor and contact events.
+      Publish all families together after capture succeeds. Start with
       [dt = 1. /. 60.] seconds and [substeps = 4].
 
       Raise [Invalid_argument] if the world is closed, another native call is
@@ -357,7 +358,9 @@ module Shape : sig
     config
   (** Keep the Box2D defaults for omitted fields. Density must be finite and
       nonnegative. A positive density must stay positive in single precision.
-      Event flags do not expose events until event capture is available. *)
+      Both shapes need [sensor_events] for sensor notifications. Enable
+      [contact_events] for begin and end events. Enable [hit_events] separately
+      for impacts above the native speed threshold. *)
 
   val create : Body.t -> config -> Geometry.t -> t
   (** Attach a shape and update the body's mass. Reject invalid native geometry,
@@ -404,6 +407,11 @@ end
 type copy_result = Copied of int | Need_capacity of int
 
 module Event : sig
+  (** Each family keeps Box2D's order. Different families do not establish a
+      common order. Read a world snapshot on its owner domain. Do not access a
+      destination buffer or its columns during a copy, even from another domain
+      or system thread. *)
+
   module Movement : sig
     (** Copied movement events from the last step. A manual transform change
         does not add a movement event. The tokens can name bodies that have
@@ -522,4 +530,114 @@ module Event : sig
   module Sensor_end : Sensor_events
   (** Overlaps that ended during the last completed step, including destroyed
       shapes. *)
+
+  type contact_event = { shape_a_token : int64; shape_b_token : int64 }
+  (** The two shapes in native A and B order. Either token can name a shape that
+      was destroyed before the step, or after capture. No contact ID is exposed.
+  *)
+
+  module type Contact_events = sig
+    type buffer
+
+    val create : capacity:int -> buffer
+    (** Allocate caller-owned columns. A new buffer has zero valid rows and no
+        metadata. *)
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+
+    val count : World.t -> int
+    (** Count this family in the last completed step. Return zero before the
+        first step. *)
+
+    val copy_into : World.t -> buffer -> copy_result
+    (** Copy in native order. [Need_capacity] leaves all rows and metadata
+        unchanged. A successful copy records the world token and the step
+        sequence if a step completed. *)
+
+    val shapes_a : buffer -> Movement.token_column
+    (** Shape A tokens. Use only indices below [length]. *)
+
+    val shapes_b : buffer -> Movement.token_column
+    (** Shape B tokens with the same access rules as [shapes_a]. *)
+
+    val rows : buffer -> contact_event array
+    (** Allocate records for the valid rows without borrowing the buffer. *)
+
+    val read : World.t -> contact_event array
+    (** Allocate a copy of the current rows in native order. *)
+  end
+
+  module Contact_begin : Contact_events
+  (** Shapes that started touching. A begin event does not imply a hit. *)
+
+  module Contact_end : Contact_events
+  (** Shapes that stopped touching. A mutation or destruction can also end a
+      contact. If a shape was destroyed, its original token remains in the event
+      but [Shape.find] cannot resolve it. *)
+
+  module Contact_hit : sig
+    type buffer
+
+    type row = {
+      shape_a_token : int64;
+      shape_b_token : int64;
+      point_x : float;
+      point_y : float;
+      normal_x : float;
+      normal_y : float;
+      approach_speed : float;
+    }
+    (** An impact above Box2D's speed threshold. The point is in world
+        coordinates. The normal points from shape A to shape B. The approach
+        speed is positive, in meters per second. Box2D can report a hit from an
+        impulse before the shapes touch. No contact ID is exposed. *)
+
+    val create : capacity:int -> buffer
+    (** Allocate caller-owned columns. A new buffer has zero valid rows and no
+        metadata. *)
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+
+    val count : World.t -> int
+    (** Count hits in the last completed step. Return zero before the first
+        step. *)
+
+    val copy_into : World.t -> buffer -> copy_result
+    (** Copy in native order. [Need_capacity] leaves all rows and metadata
+        unchanged. A successful copy records the world token and the step
+        sequence if a step completed. *)
+
+    val shapes_a : buffer -> Movement.token_column
+    (** Shape A tokens. Use only indices below [length] in any column. *)
+
+    val shapes_b : buffer -> Movement.token_column
+
+    val point_x : buffer -> Movement.float_column
+
+    val point_y : buffer -> Movement.float_column
+
+    val normal_x : buffer -> Movement.float_column
+
+    val normal_y : buffer -> Movement.float_column
+
+    val approach_speed : buffer -> Movement.float_column
+
+    val rows : buffer -> row array
+    (** Allocate records for the valid rows without borrowing the buffer. *)
+
+    val read : World.t -> row array
+    (** Allocate a copy of the current rows in native order. *)
+  end
 end

@@ -32,6 +32,18 @@ enum call_result {
     INVALID_SENSOR_SNAPSHOT,
     INVALID_SENSOR_BUFFER,
     RETAINED_SHAPE_COLLISION,
+    INVALID_CONTACT_SNAPSHOT,
+    INVALID_CONTACT_BUFFER,
+};
+
+enum box2d_event_family {
+    EVENT_MOVEMENT,
+    EVENT_SENSOR_BEGIN,
+    EVENT_SENSOR_END,
+    EVENT_CONTACT_BEGIN,
+    EVENT_CONTACT_END,
+    EVENT_CONTACT_HIT,
+    EVENT_FAMILY_COUNT,
 };
 
 typedef struct shape_entry shape_entry;
@@ -45,12 +57,8 @@ typedef struct world_control {
     box2d_registry       shapes;
     shape_entry*         retired_shapes;
     int64_t              step_sequence;
-    box2d_event_snapshot movement;
-    box2d_event_snapshot next_movement;
-    box2d_event_snapshot sensor_begin;
-    box2d_event_snapshot next_sensor_begin;
-    box2d_event_snapshot sensor_end;
-    box2d_event_snapshot next_sensor_end;
+    box2d_event_snapshot events[EVENT_FAMILY_COUNT];
+    box2d_event_snapshot next_events[EVENT_FAMILY_COUNT];
 } world_control;
 
 #define World_control(v) (*(world_control**)Data_custom_val(v))
@@ -63,8 +71,10 @@ enum call_result box2d_registry_inconsistent(world_control* world);
 /* Stage all families before publishing any of them. The gate stays held. */
 enum call_result box2d_stage_movement(world_control* world);
 enum call_result box2d_stage_sensors(world_control* world);
+enum call_result box2d_stage_contacts(world_control* world);
 void             box2d_clear_retired_shapes(world_control* world);
 
 /* Kept out of the capture translation unit so the native test can wrap it. */
 void* box2d_snapshot_resize(void* storage, size_t bytes);
 bool  box2d_movement_buffer_valid(value buffer);
+bool  box2d_contact_buffer_valid(value buffer, bool hit);

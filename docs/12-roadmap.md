@@ -39,7 +39,8 @@ the step failure path and report allocation measurements.
 
 The [movement slice](21-m2-movement.md) records step sequences and provides reusable movement
 buffers. The [sensor slice](22-m2-sensor-events.md) adds sensor snapshots and retained shape
-identities. Beads epic `ocaml-box2d-5vy` tracks the remaining M2 work.
+identities. The [contact slice](23-m2-contact-events.md) adds begin, end, and hit snapshots. Beads
+epic `ocaml-box2d-5vy` tracks the remaining M2 work, including bulk transform reads.
 
 ## M3: Joints, queries and debug
 

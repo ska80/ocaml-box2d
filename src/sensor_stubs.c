@@ -41,8 +41,8 @@ enum call_result box2d_stage_sensors(world_control* world) {
         (events.beginCount > 0 && events.beginEvents == NULL) ||
         (events.endCount > 0 && events.endEvents == NULL))
         return INVALID_SENSOR_SNAPSHOT;
-    box2d_event_snapshot* begin = &world->next_sensor_begin;
-    box2d_event_snapshot* end   = &world->next_sensor_end;
+    box2d_event_snapshot* begin = &world->next_events[EVENT_SENSOR_BEGIN];
+    box2d_event_snapshot* end   = &world->next_events[EVENT_SENSOR_END];
     if (!box2d_reserve_events(begin, (size_t)events.beginCount, SENSOR_ROW_BYTES) ||
         !box2d_reserve_events(end, (size_t)events.endCount, SENSOR_ROW_BYTES))
         return SNAPSHOT_ALLOCATION_FAILED;
@@ -55,7 +55,7 @@ enum call_result box2d_stage_sensors(world_control* world) {
 }
 
 static const box2d_event_snapshot* sensor_snapshot(const world_control* world, value ending) {
-    return Bool_val(ending) ? &world->sensor_end : &world->sensor_begin;
+    return &world->events[Bool_val(ending) ? EVENT_SENSOR_END : EVENT_SENSOR_BEGIN];
 }
 
 CAMLprim value ocaml_box2d_sensor_count(value handle, value owner, value ending) {

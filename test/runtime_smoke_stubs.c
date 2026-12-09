@@ -1,9 +1,12 @@
 #include "world_control.h"
 
 #include <box2d/constants.h>
+#include <caml/alloc.h>
 #include <caml/fail.h>
 #include <caml/memory.h>
+#include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 CAMLprim value ocaml_box2d_test_hold_gate(value unit) {
     CAMLparam1(unit);
@@ -53,6 +56,19 @@ CAMLprim value ocaml_box2d_test_fail_snapshot_resize(value unit) {
 CAMLprim value ocaml_box2d_test_snapshot_resizes(value unit) {
     (void)unit;
     return Val_long((intnat)snapshot_resizes);
+}
+
+static _Thread_local unsigned int snapshot_publications;
+void __real_box2d_publish_events(box2d_event_snapshot* current, box2d_event_snapshot* next);
+
+void __wrap_box2d_publish_events(box2d_event_snapshot* current, box2d_event_snapshot* next) {
+    ++snapshot_publications;
+    __real_box2d_publish_events(current, next);
+}
+
+CAMLprim value ocaml_box2d_test_snapshot_publications(value unit) {
+    (void)unit;
+    return Val_long((intnat)snapshot_publications);
 }
 
 static _Thread_local bool invalidate_next_movement;
@@ -118,6 +134,136 @@ CAMLprim value ocaml_box2d_test_replay_sensor_end(value unit) {
     return Val_unit;
 }
 
+/* Matches contact_view in runtime_smoke.ml. Changes are confined to test storage. */
+enum contact_view {
+    CONTACT_WITHOUT_IDS,
+    CONTACT_BAD_HIT,
+    CONTACT_RETIRED_HIT,
+    CONTACT_EXPIRED_END,
+    CONTACT_MISSING_HIT_ARRAY,
+    CONTACT_UNCHANGED
+};
+static _Thread_local enum contact_view      next_contact_view = CONTACT_UNCHANGED;
+static _Thread_local b2ContactEvents        recorded_contacts;
+static _Thread_local b2ContactEndTouchEvent last_contact_end;
+static _Thread_local bool                   saved_contact_end;
+
+static b2ContactEvents record_without_ids(b2ContactEvents events) {
+    static _Thread_local b2ContactBeginTouchEvent begins[2];
+    static _Thread_local b2ContactEndTouchEvent   ends[2];
+    static _Thread_local b2ContactHitEvent        hits[3];
+    if (events.beginCount > 2 || events.endCount > 2 || events.hitCount > 2) abort();
+    for (int i = 0; i < events.beginCount; ++i) {
+        begins[i]           = events.beginEvents[i];
+        begins[i].contactId = b2_nullContactId;
+    }
+    for (int i = 0; i < events.endCount; ++i) {
+        ends[i]           = events.endEvents[i];
+        ends[i].contactId = b2_nullContactId;
+    }
+    for (int i = 0; i < events.hitCount; ++i) {
+        hits[i]           = events.hitEvents[i];
+        hits[i].contactId = b2_nullContactId;
+    }
+    /* A duplicate must not disappear when the binding copies these rows. */
+    if (events.hitCount > 0) hits[events.hitCount++] = hits[0];
+    events.beginEvents = begins;
+    events.endEvents   = ends;
+    events.hitEvents   = hits;
+    recorded_contacts  = events;
+    return events;
+}
+
+b2ContactEvents __real_b2World_GetContactEvents(b2WorldId id);
+
+b2ContactEvents __wrap_b2World_GetContactEvents(b2WorldId id) {
+    b2ContactEvents events = __real_b2World_GetContactEvents(id);
+    if (events.endCount > 0) {
+        last_contact_end  = events.endEvents[0];
+        saved_contact_end = true;
+    }
+    enum contact_view view = next_contact_view;
+    next_contact_view      = CONTACT_UNCHANGED;
+    static _Thread_local b2ContactHitEvent hit;
+    switch (view) {
+    case CONTACT_WITHOUT_IDS:
+        return record_without_ids(events);
+    case CONTACT_BAD_HIT:
+        if (events.hitCount == 0) abort();
+        hit              = events.hitEvents[0];
+        hit.normal.y     = NAN;
+        events.hitEvents = &hit;
+        events.hitCount  = 1;
+        break;
+    case CONTACT_RETIRED_HIT:
+        if (events.endCount == 0) abort();
+        hit = (b2ContactHitEvent){
+            .shapeIdA      = last_contact_end.shapeIdA,
+            .shapeIdB      = last_contact_end.shapeIdB,
+            .normal        = {1.0f, 0.0f},
+            .approachSpeed = 8.0f
+        };
+        events.hitEvents = &hit;
+        events.hitCount  = 1;
+        break;
+    case CONTACT_EXPIRED_END:
+        if (!saved_contact_end || events.endCount != 0) abort();
+        events.endEvents = &last_contact_end;
+        events.endCount  = 1;
+        break;
+    case CONTACT_MISSING_HIT_ARRAY:
+        events.hitEvents = NULL;
+        events.hitCount  = 1;
+        break;
+    case CONTACT_UNCHANGED:
+        break;
+    }
+    return events;
+}
+
+CAMLprim value ocaml_box2d_test_use_contact_view(value view) {
+    next_contact_view = (enum contact_view)Int_val(view);
+    return Val_unit;
+}
+
+static int64_t shape_key(b2ShapeId id) {
+    uint64_t native = b2StoreShapeId(id);
+    int64_t  key;
+    memcpy(&key, &native, sizeof(key));
+    return key;
+}
+
+CAMLprim value ocaml_box2d_test_contact_row(value family, value row) {
+    CAMLparam2(family, row);
+    CAMLlocal3(a, b, fields);
+    int       i = Int_val(row);
+    b2ShapeId shape_a, shape_b;
+    if (Int_val(family) == 0 && i >= 0 && i < recorded_contacts.beginCount) {
+        shape_a = recorded_contacts.beginEvents[i].shapeIdA;
+        shape_b = recorded_contacts.beginEvents[i].shapeIdB;
+        fields  = caml_alloc_float_array(0);
+    } else if (Int_val(family) == 1 && i >= 0 && i < recorded_contacts.endCount) {
+        shape_a = recorded_contacts.endEvents[i].shapeIdA;
+        shape_b = recorded_contacts.endEvents[i].shapeIdB;
+        fields  = caml_alloc_float_array(0);
+    } else if (Int_val(family) == 2 && i >= 0 && i < recorded_contacts.hitCount) {
+        const b2ContactHitEvent* hit = &recorded_contacts.hitEvents[i];
+        shape_a                      = hit->shapeIdA;
+        shape_b                      = hit->shapeIdB;
+        fields                       = caml_alloc_float_array(5);
+        Store_double_array_field(fields, 0, hit->point.x);
+        Store_double_array_field(fields, 1, hit->point.y);
+        Store_double_array_field(fields, 2, hit->normal.x);
+        Store_double_array_field(fields, 3, hit->normal.y);
+        Store_double_array_field(fields, 4, hit->approachSpeed);
+    } else {
+        caml_invalid_argument("No such recorded test contact row");
+    }
+    a = caml_copy_int64(shape_key(shape_a));
+    b = caml_copy_int64(shape_key(shape_b));
+    CAMLreturn(caml_alloc_3(0, a, b, fields));
+}
+
 static _Thread_local b2ShapeId last_circle;
 static _Thread_local bool      reuse_next_circle_id;
 b2ShapeId __real_b2CreateCircleShape(b2BodyId body, const b2ShapeDef* def, const b2Circle* circle);
@@ -131,6 +277,11 @@ b2ShapeId __wrap_b2CreateCircleShape(b2BodyId body, const b2ShapeDef* def, const
     return previous;
 }
 
+CAMLprim value ocaml_box2d_test_last_circle_key(value unit) {
+    CAMLparam1(unit);
+    CAMLreturn(caml_copy_int64(shape_key(last_circle)));
+}
+
 CAMLprim value ocaml_box2d_test_reuse_circle_id(value unit) {
     (void)unit;
     reuse_next_circle_id = true;
@@ -140,4 +291,9 @@ CAMLprim value ocaml_box2d_test_reuse_circle_id(value unit) {
 CAMLprim value ocaml_box2d_test_movement_buffer_valid(value buffer) {
     CAMLparam1(buffer);
     CAMLreturn(Val_bool(box2d_movement_buffer_valid(buffer)));
+}
+
+CAMLprim value ocaml_box2d_test_contact_buffer_valid(value hit, value buffer) {
+    CAMLparam2(hit, buffer);
+    CAMLreturn(Val_bool(box2d_contact_buffer_valid(buffer, Bool_val(hit))));
 }
