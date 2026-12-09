@@ -25,6 +25,14 @@ specifications that apply to each change. Treat requirement IDs as acceptance cr
   repository's `.ocamlformat` and `.clang-format` configurations. Use the appropriate formatter for
   other source languages. Do not format generated files or vendored sources.
 
+## Pre-stable API
+
+- Remove redundant APIs before the first stable release instead of keeping deprecation wrappers.
+  Update in-tree callers, examples, tests, and documentation in the same change.
+- Make copies and other expensive operations explicit in their names and contracts. Do not hide a
+  snapshot in a routine getter.
+- Keep distinct ownership and lifetime choices when both are useful.
+
 ## Issue Tracking
 
 Use Beads (`bd`) for durable task tracking. Use the `beads` skill for Beads workflow guidance, then
