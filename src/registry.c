@@ -91,8 +91,12 @@ static void remove_slot(box2d_index* index, uint64_t key) {
     }
 }
 
-void box2d_registry_remove(box2d_registry* registry, const box2d_entry* entry) {
+void box2d_registry_retire(box2d_registry* registry, const box2d_entry* entry) {
     remove_slot(&registry->tokens, entry->token);
+}
+
+void box2d_registry_remove(box2d_registry* registry, const box2d_entry* entry) {
+    box2d_registry_retire(registry, entry);
     remove_slot(&registry->native_ids, entry->native_id);
 }
 

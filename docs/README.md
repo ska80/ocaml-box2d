@@ -1,7 +1,7 @@
 # Specification index
 
 Version: 0.1 draft. Date: 2026-12-08. Status: M1 exit checks pass on the reference host. M2 movement
-snapshots and buffers are implemented.
+and sensor snapshots and buffers are implemented.
 
 This specification defines the first release of OCaml Box2D. It defines the binding contract, not a
 new physics engine.
@@ -32,6 +32,7 @@ new physics engine.
 | [19-m1-shape-properties.md](19-m1-shape-properties.md) | M1 material, filter, and density tests |
 | [20-m1-body-controls.md](20-m1-body-controls.md) | M1 body controls, exit checks, and free-motion smoke benchmark |
 | [21-m2-movement.md](21-m2-movement.md) | M2 movement snapshots, buffer validation, and transfer measurements |
+| [22-m2-sensor-events.md](22-m2-sensor-events.md) | M2 sensor snapshots, retained shape identities, and transfer measurements |
 
 ## Reading rules
 

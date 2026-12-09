@@ -76,6 +76,67 @@ CAMLprim value ocaml_box2d_test_invalidate_movement(value unit) {
     return Val_unit;
 }
 
+/* Sensor faults change only the returned test view, not Box2D memory. */
+enum sensor_fault { SENSOR_NO_FAULT, SENSOR_RETIRED_BEGIN, SENSOR_REPLAY_END };
+static _Thread_local enum sensor_fault     next_sensor_fault;
+static _Thread_local b2SensorEndTouchEvent saved_sensor_end;
+static _Thread_local bool                  has_saved_sensor_end;
+b2SensorEvents                             __real_b2World_GetSensorEvents(b2WorldId id);
+
+b2SensorEvents __wrap_b2World_GetSensorEvents(b2WorldId id) {
+    b2SensorEvents events = __real_b2World_GetSensorEvents(id);
+    if (events.endCount > 0) {
+        saved_sensor_end     = events.endEvents[0];
+        has_saved_sensor_end = true;
+    }
+    enum sensor_fault fault = next_sensor_fault;
+    next_sensor_fault       = SENSOR_NO_FAULT;
+    if (fault == SENSOR_RETIRED_BEGIN) {
+        if (events.endCount <= 0) abort();
+        static _Thread_local b2SensorBeginTouchEvent altered;
+        altered.sensorShapeId  = saved_sensor_end.sensorShapeId;
+        altered.visitorShapeId = saved_sensor_end.visitorShapeId;
+        events.beginEvents     = &altered;
+        events.beginCount      = 1;
+    } else if (fault == SENSOR_REPLAY_END) {
+        if (!has_saved_sensor_end || events.endCount != 0) abort();
+        events.endEvents = &saved_sensor_end;
+        events.endCount  = 1;
+    }
+    return events;
+}
+
+CAMLprim value ocaml_box2d_test_retired_sensor_begin(value unit) {
+    (void)unit;
+    next_sensor_fault = SENSOR_RETIRED_BEGIN;
+    return Val_unit;
+}
+
+CAMLprim value ocaml_box2d_test_replay_sensor_end(value unit) {
+    (void)unit;
+    next_sensor_fault = SENSOR_REPLAY_END;
+    return Val_unit;
+}
+
+static _Thread_local b2ShapeId last_circle;
+static _Thread_local bool      reuse_next_circle_id;
+b2ShapeId __real_b2CreateCircleShape(b2BodyId body, const b2ShapeDef* def, const b2Circle* circle);
+
+b2ShapeId __wrap_b2CreateCircleShape(b2BodyId body, const b2ShapeDef* def, const b2Circle* circle) {
+    b2ShapeId previous = last_circle;
+    last_circle        = __real_b2CreateCircleShape(body, def, circle);
+    if (!reuse_next_circle_id) return last_circle;
+    reuse_next_circle_id = false;
+    if (B2_IS_NULL(last_circle) || B2_IS_NULL(previous)) abort();
+    return previous;
+}
+
+CAMLprim value ocaml_box2d_test_reuse_circle_id(value unit) {
+    (void)unit;
+    reuse_next_circle_id = true;
+    return Val_unit;
+}
+
 CAMLprim value ocaml_box2d_test_movement_buffer_valid(value buffer) {
     CAMLparam1(buffer);
     CAMLreturn(Val_bool(box2d_movement_buffer_valid(buffer)));

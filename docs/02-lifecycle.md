@@ -49,8 +49,9 @@ LIFE-09. Use the tagged header helpers for native ID storage and comparison. Do 
 fields or depend on their layout. Registry keys must include native object type and world identity.
 
 LIFE-10. A destroyed shape can appear in a later end event. Keep its reverse mapping as a tombstone,
-a record of a removed resource. Retain it until the next successful step captures its
-events. Existing copied events retain binding tokens, not native IDs.
+a record of a removed resource. Remove its token from live lookup immediately. Keep the reverse
+mapping until the next successful capture of all implemented event families. Only end events can use
+this mapping. Existing copied events retain binding tokens, not native IDs.
 
 LIFE-11. If a new native ID conflicts with a retained tombstone, do not associate it with either
 identity. Mark the world failed and report the conflict. Destroy the world during cleanup. Test this

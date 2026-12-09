@@ -154,6 +154,9 @@ module World = struct
     | Snapshot_allocation_failed
     | Invalid_movement_snapshot
     | Invalid_movement_buffer
+    | Invalid_sensor_snapshot
+    | Invalid_sensor_buffer
+    | Retained_shape_collision
     | Value of 'a
   [@@warning "-37"]
 
@@ -239,6 +242,13 @@ module World = struct
           "Could not resolve a valid movement snapshot."
     | Invalid_movement_buffer ->
         invalid operation "invalid movement buffer columns or capacity"
+    | Invalid_sensor_snapshot ->
+        error operation Invalid_native_state
+          "Could not resolve a valid sensor snapshot."
+    | Invalid_sensor_buffer ->
+        invalid operation "invalid sensor buffer columns or capacity"
+    | Retained_shape_collision ->
+        error operation Invalid_native_state "Box2D reused a retained shape ID."
     | Missing | Value _ -> unexpected operation
 
   let result_value operation = function
@@ -858,9 +868,31 @@ end
 type copy_result = Copied of int | Need_capacity of int
 
 module Event = struct
-  module Movement = struct
-    open Bigarray
+  open Bigarray
 
+  let check_capacity operation row_bytes capacity =
+    if capacity < 0 || capacity > max_int / row_bytes then
+      invalid operation "capacity is outside the supported range"
+
+  let create_metadata () =
+    let metadata = Array1.create int64 c_layout 3 in
+    Array1.fill metadata 0L;
+    metadata
+
+  let optional_metadata metadata column =
+    let v = metadata.{column} in
+    if v = 0L then None else Some v
+
+  let read_rows create count copy_into rows world =
+    let rec attempt capacity =
+      let buffer = create ~capacity in
+      match copy_into world buffer with
+      | Copied _ -> rows buffer
+      | Need_capacity needed -> attempt needed
+    in
+    attempt (count world)
+
+  module Movement = struct
     type token_column = (int64, int64_elt, c_layout) Array1.t
 
     type float_column = (float, float32_elt, c_layout) Array1.t
@@ -897,12 +929,7 @@ module Event = struct
       = "ocaml_box2d_movement_copy"
 
     let create ~capacity =
-      let row_bytes = 8 + (4 * 4) + 4 in
-      if capacity < 0 || capacity > max_int / row_bytes then
-        invalid "Event.Movement.create"
-          "capacity is outside the supported range";
-      let metadata = Array1.create int64 c_layout 3 in
-      Array1.fill metadata 0L;
+      check_capacity "Event.Movement.create" (8 + (4 * 4) + 4) capacity;
       {
         capacity;
         bodies = Array1.create int64 c_layout capacity;
@@ -911,20 +938,16 @@ module Event = struct
         cosine = Array1.create float32 c_layout capacity;
         sine = Array1.create float32 c_layout capacity;
         fell_asleep = Array1.create int32 c_layout capacity;
-        metadata;
+        metadata = create_metadata ();
       }
 
     let capacity buffer = buffer.capacity
 
     let length buffer = Int64.to_int buffer.metadata.{0}
 
-    let metadata buffer column =
-      let v = buffer.metadata.{column} in
-      if v = 0L then None else Some v
+    let world_token buffer = optional_metadata buffer.metadata 1
 
-    let world_token buffer = metadata buffer 1
-
-    let step_sequence buffer = metadata buffer 2
+    let step_sequence buffer = optional_metadata buffer.metadata 2
 
     let bodies buffer = buffer.bodies
 
@@ -957,13 +980,116 @@ module Event = struct
             fell_asleep = buffer.fell_asleep.{i} <> 0l;
           })
 
-    let read world =
-      let rec attempt capacity =
-        let buffer = create ~capacity in
-        match copy_into world buffer with
-        | Copied _ -> rows buffer
-        | Need_capacity needed -> attempt needed
-      in
-      attempt (count world)
+    let read = read_rows create count copy_into rows
   end
+
+  type sensor_event = { sensor_token : int64; visitor_token : int64 }
+
+  module type Sensor_events = sig
+    type buffer
+
+    val create : capacity:int -> buffer
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+
+    val count : World.t -> int
+
+    val copy_into : World.t -> buffer -> copy_result
+
+    val sensors : buffer -> Movement.token_column
+
+    val visitors : buffer -> Movement.token_column
+
+    val rows : buffer -> sensor_event array
+
+    val read : World.t -> sensor_event array
+  end
+
+  module Sensor_family (Family : sig
+    val name : string
+
+    val ending : bool
+  end) : Sensor_events = struct
+    (* Field order matches sensor_stubs.c. *)
+    type buffer = {
+      capacity : int;
+      sensors : Movement.token_column;
+      visitors : Movement.token_column;
+      metadata : Movement.token_column;
+    }
+
+    external count_native : World.native -> int -> bool -> int World.call_result
+      = "ocaml_box2d_sensor_count"
+
+    external copy_native :
+      World.native ->
+      int ->
+      int64 ->
+      bool ->
+      buffer ->
+      copy_result World.call_result = "ocaml_box2d_sensor_copy"
+
+    let create_operation = Family.name ^ ".create"
+
+    let count_operation = Family.name ^ ".count"
+
+    let copy_operation = Family.name ^ ".copy_into"
+
+    let create ~capacity =
+      check_capacity create_operation 16 capacity;
+      {
+        capacity;
+        sensors = Array1.create int64 c_layout capacity;
+        visitors = Array1.create int64 c_layout capacity;
+        metadata = create_metadata ();
+      }
+
+    let capacity buffer = buffer.capacity
+
+    let length buffer = Int64.to_int buffer.metadata.{0}
+
+    let world_token buffer = optional_metadata buffer.metadata 1
+
+    let step_sequence buffer = optional_metadata buffer.metadata 2
+
+    let sensors buffer = buffer.sensors
+
+    let visitors buffer = buffer.visitors
+
+    let count (world : World.t) =
+      World.result_value count_operation
+        (count_native world.native (domain_id ()) Family.ending)
+
+    let copy_into (world : World.t) buffer =
+      World.result_value copy_operation
+        (copy_native world.native (domain_id ()) world.token Family.ending
+           buffer)
+
+    let rows buffer =
+      Array.init (length buffer) (fun i ->
+          {
+            sensor_token = buffer.sensors.{i};
+            visitor_token = buffer.visitors.{i};
+          })
+
+    let read = read_rows create count copy_into rows
+  end
+
+  module Sensor_begin = Sensor_family (struct
+    let name = "Event.Sensor_begin"
+
+    let ending = false
+  end)
+
+  module Sensor_end = Sensor_family (struct
+    let name = "Event.Sensor_end"
+
+    let ending = true
+  end)
 end

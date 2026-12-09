@@ -75,6 +75,5 @@ performance targets.
 
 ## Remaining M2 work
 
-Sensor and contact snapshots still need retained shape identities and destruction tests. Bulk
-transform reads and buffer coverage for the other event families are also pending. Hosted CI has not
-run with this change.
+The [sensor slice](22-m2-sensor-events.md) adds paired buffers, retained shape identities, and
+sensor destruction tests. Beads epic `ocaml-box2d-5vy` tracks the remaining M2 work.

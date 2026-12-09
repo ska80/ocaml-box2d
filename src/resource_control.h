@@ -2,8 +2,6 @@
 
 #include "world_control.h"
 
-typedef struct shape_entry shape_entry;
-
 typedef struct {
     box2d_entry  identity;
     shape_entry* first_shape;
@@ -20,4 +18,8 @@ struct shape_entry {
 /* Internal entry lookup after checking ownership and world liveness. */
 enum call_result box2d_body_entry(world_control* world, uint64_t token, body_entry** entry);
 /* The Box2D resource must already have been destroyed, directly or by cascade. */
-void             box2d_forget_shape(world_control* world, shape_entry* entry);
+void             box2d_retire_shape(world_control* world, shape_entry* entry);
+
+/* Resolve a captured ID without calling Box2D. Only end events allow retirement. */
+bool box2d_event_shape_token(const world_control* world, b2ShapeId id, bool allow_retired,
+                             int64_t* token);

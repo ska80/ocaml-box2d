@@ -10,10 +10,17 @@ let check_version () =
           Body.set_gravity_scale body 0.75;
           let filter = Filter.v ~category_bits:Int64.min_int () in
           let shape =
-            Shape.create body (Shape.config ~filter ())
+            Shape.create body
+              (Shape.config ~filter ~sensor_events:true ())
               (Geometry.circle ~center:Vec2.zero ~radius:0.5)
           in
           Shape.set_density shape 2.;
+          let ground = Body.create world (Body.config ()) in
+          let sensor =
+            Shape.create ground
+              (Shape.config ~sensor:true ~sensor_events:true ())
+              (Geometry.circle ~center:Vec2.zero ~radius:2.)
+          in
           World.step world ~dt:(1. /. 60.) ~substeps:4;
           if not (Body.equal body (Shape.body shape)) then
             failwith "Wrong shape owner";
@@ -29,7 +36,14 @@ let check_version () =
             Movement.copy_into world movements <> Copied 1
             || Movement.step_sequence movements <> Some 1L
             || (Movement.bodies movements).{0} <> Body.token body
-          then failwith "Wrong installed movement snapshot");
+          then failwith "Wrong installed movement snapshot";
+          let module Sensor = Event.Sensor_begin in
+          let overlaps = Sensor.create ~capacity:1 in
+          if
+            Sensor.copy_into world overlaps <> Copied 1
+            || (Sensor.sensors overlaps).{0} <> Shape.token sensor
+            || (Sensor.visitors overlaps).{0} <> Shape.token shape
+          then failwith "Wrong installed sensor snapshot");
       print_endline "Box2D 3.2.0 (single precision)"
   | _ -> failwith "Unexpected Box2D version"
 

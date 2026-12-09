@@ -31,7 +31,9 @@ box2d_entry* box2d_registry_find(const box2d_registry* registry, uint64_t token)
 box2d_entry* box2d_registry_find_native(const box2d_registry* registry, uint64_t id);
 /* Call after reserve succeeds. Returns false on a duplicate or zero key. */
 bool         box2d_registry_insert(box2d_registry* registry, box2d_entry* entry);
+/* Remove live token access but keep the native key for end events. */
+void         box2d_registry_retire(box2d_registry* registry, const box2d_entry* entry);
 /* Remove both keys without freeing the entry. */
 void         box2d_registry_remove(box2d_registry* registry, const box2d_entry* entry);
-/* Free the indices and every entry still in the registry. */
+/* Free the indices and live entries. Remove retired entries first. */
 void         box2d_registry_clear(box2d_registry* registry);

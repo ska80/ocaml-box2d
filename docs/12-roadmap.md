@@ -37,8 +37,9 @@ qualification](20-m1-body-controls.md).
 Exit gate: EVT and BUF requirements pass for M2 event families. Compare scalar and bulk data. Test
 the step failure path and report allocation measurements.
 
-The [movement slice](21-m2-movement.md) records step sequences, copies movement events, and provides
-reusable movement buffers. The other M2 families and bulk transform reads are pending.
+The [movement slice](21-m2-movement.md) records step sequences and provides reusable movement
+buffers. The [sensor slice](22-m2-sensor-events.md) adds sensor snapshots and retained shape
+identities. Beads epic `ocaml-box2d-5vy` tracks the remaining M2 work.
 
 ## M3: Joints, queries and debug
 

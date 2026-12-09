@@ -33,9 +33,16 @@ enum call_result box2d_world_validate_id(world_control* world) {
     return b2World_IsValid(world->id) ? WORLD_OK : box2d_registry_inconsistent(world);
 }
 
-static void clear_registries(world_control* world) {
+static void clear_world_storage(world_control* world) {
+    box2d_clear_retired_shapes(world);
     box2d_registry_clear(&world->shapes);
     box2d_registry_clear(&world->bodies);
+    box2d_clear_events(&world->movement);
+    box2d_clear_events(&world->next_movement);
+    box2d_clear_events(&world->sensor_begin);
+    box2d_clear_events(&world->next_sensor_begin);
+    box2d_clear_events(&world->sensor_end);
+    box2d_clear_events(&world->next_sensor_end);
 }
 
 int box2d_live_world_count(void) {
@@ -46,8 +53,7 @@ static void finalize_control(value handle) {
     /* Dropping an open world still leaks it. Never call Box2D from the GC. */
     world_control* world = World_control(handle);
     if (world != NULL) {
-        clear_registries(world);
-        box2d_clear_movement(world);
+        clear_world_storage(world);
         free(world);
     }
 }
@@ -74,12 +80,17 @@ CAMLprim value ocaml_box2d_world_alloc(value owner) {
     world->id     = b2_nullWorldId;
     world->failed = false;
     atomic_init(&world->live, false);
-    world->bodies         = (box2d_registry){0};
-    world->shapes         = (box2d_registry){0};
-    world->step_sequence  = 0;
-    world->movement       = (box2d_movement_snapshot){0};
-    world->next_movement  = (box2d_movement_snapshot){0};
-    World_control(handle) = world;
+    world->bodies            = (box2d_registry){0};
+    world->shapes            = (box2d_registry){0};
+    world->step_sequence     = 0;
+    world->retired_shapes    = NULL;
+    world->movement          = (box2d_event_snapshot){0};
+    world->next_movement     = (box2d_event_snapshot){0};
+    world->sensor_begin      = (box2d_event_snapshot){0};
+    world->next_sensor_begin = (box2d_event_snapshot){0};
+    world->sensor_end        = (box2d_event_snapshot){0};
+    world->next_sensor_end   = (box2d_event_snapshot){0};
+    World_control(handle)    = world;
     CAMLreturn(handle);
 }
 
@@ -133,8 +144,7 @@ static void close_world(world_control* world) {
     if (!atomic_load(&world->live)) return;
 
     if (b2World_IsValid(world->id)) b2DestroyWorld(world->id);
-    clear_registries(world);
-    box2d_clear_movement(world);
+    clear_world_storage(world);
     world->id = b2_nullWorldId;
     atomic_store(&world->live, false);
     --live_worlds;
@@ -195,9 +205,17 @@ static enum call_result advance_world(world_control* world, intnat owner, double
     if (world->step_sequence == INT64_MAX) return STEP_SEQUENCE_LIMIT;
     b2World_Step(world->id, dt, (int)substeps);
     ++world->step_sequence;
-    status = box2d_capture_movement(world);
-    if (status != WORLD_OK) world->failed = true;
-    return status;
+    status = box2d_stage_movement(world);
+    if (status == WORLD_OK) status = box2d_stage_sensors(world);
+    if (status != WORLD_OK) {
+        world->failed = true;
+        return status;
+    }
+    box2d_publish_events(&world->movement, &world->next_movement);
+    box2d_publish_events(&world->sensor_begin, &world->next_sensor_begin);
+    box2d_publish_events(&world->sensor_end, &world->next_sensor_end);
+    box2d_clear_retired_shapes(world);
+    return WORLD_OK;
 }
 
 CAMLprim value ocaml_box2d_world_step_sequence(value handle, value owner) {

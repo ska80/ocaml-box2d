@@ -1,5 +1,6 @@
 #pragma once
 
+#include "event_buffers.h"
 #include "native_stubs.h"
 #include "registry.h"
 
@@ -28,24 +29,28 @@ enum call_result {
     SNAPSHOT_ALLOCATION_FAILED,
     INVALID_MOVEMENT_SNAPSHOT,
     INVALID_MOVEMENT_BUFFER,
+    INVALID_SENSOR_SNAPSHOT,
+    INVALID_SENSOR_BUFFER,
+    RETAINED_SHAPE_COLLISION,
 };
 
-typedef struct {
-    void*  storage;
-    size_t capacity;
-    int    count;
-} box2d_movement_snapshot;
+typedef struct shape_entry shape_entry;
 
 typedef struct world_control {
-    intnat                  owner; /* Immutable after allocation. */
-    b2WorldId               id;    /* Native IDs and registries are accessed only under the gate. */
-    bool                    failed;
-    atomic_bool             live;
-    box2d_registry          bodies;
-    box2d_registry          shapes;
-    int64_t                 step_sequence;
-    box2d_movement_snapshot movement;
-    box2d_movement_snapshot next_movement;
+    intnat               owner; /* Immutable after allocation. */
+    b2WorldId            id;    /* Native IDs and registries are accessed only under the gate. */
+    bool                 failed;
+    atomic_bool          live;
+    box2d_registry       bodies;
+    box2d_registry       shapes;
+    shape_entry*         retired_shapes;
+    int64_t              step_sequence;
+    box2d_event_snapshot movement;
+    box2d_event_snapshot next_movement;
+    box2d_event_snapshot sensor_begin;
+    box2d_event_snapshot next_sensor_begin;
+    box2d_event_snapshot sensor_end;
+    box2d_event_snapshot next_sensor_end;
 } world_control;
 
 #define World_control(v) (*(world_control**)Data_custom_val(v))
@@ -55,9 +60,10 @@ enum call_result box2d_world_status(const world_control* world, intnat owner);
 enum call_result box2d_world_validate_id(world_control* world);
 enum call_result box2d_registry_inconsistent(world_control* world);
 
-/* Capture while holding the gate. No OCaml values are needed. */
-enum call_result box2d_capture_movement(world_control* world);
-void             box2d_clear_movement(world_control* world);
+/* Stage all families before publishing any of them. The gate stays held. */
+enum call_result box2d_stage_movement(world_control* world);
+enum call_result box2d_stage_sensors(world_control* world);
+void             box2d_clear_retired_shapes(world_control* world);
 
 /* Kept out of the capture translation unit so the native test can wrap it. */
 void* box2d_snapshot_resize(void* storage, size_t bytes);

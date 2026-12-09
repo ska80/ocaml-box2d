@@ -11,8 +11,9 @@ end events. Add joint threshold events in M3.
 EVT-02. Copy native arrays before any operation that can invalidate them. Never expose their
 addresses, borrowed slices or Bigarray views of native memory.
 
-EVT-03. Keep one complete snapshot per world. It is empty before the first step. Replace it only
-after the next successful step. Destroy it with the world.
+EVT-03. Keep one complete snapshot per world. It is empty before the first step. Publish all
+implemented event families together after successful capture. If any family fails, do not replace
+the previous snapshot. Destroy the snapshot with the world.
 
 EVT-04. Preserve native order within each event family. Do not claim that separate families
 establish a common chronology. Do not deduplicate or omit events.

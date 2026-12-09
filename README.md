@@ -9,13 +9,13 @@ The library is independent of SDL and Lamplane. It supports games, tools and hea
 
 You can create worlds and bodies with circles, capsules, boxes, convex polygons, and segments.  Set
 each shape's material, density, and collision filter at creation or later. The [M1 simulation
-checks](docs/20-m1-body-controls.md) pass on the reference host. Bodies that move during a step
-produce [movement events](docs/21-m2-movement.md) that you can copy into reusable buffers. There is
-no opam release yet.
+checks](docs/20-m1-body-controls.md) pass on the reference host. Copy [movement
+events](docs/21-m2-movement.md) and [sensor events](docs/22-m2-sensor-events.md) into reusable
+buffers. There is no opam release yet.
 
 ## Planned features
 
-- Contact and sensor events with reusable buffers, and bulk transform reads.
+- Contact events with reusable buffers, and bulk transform reads.
 - Spatial queries, joints and debug geometry.
 - Deterministic simulation tests and native C performance comparisons.
 
@@ -139,8 +139,8 @@ A world owns its bodies, and each body owns its shapes. Close a world explicitly
 Use each world only from the OCaml domain that created it. The first release permits one active
 binding call across the process. Box2D can use its own native workers during a step.
 
-The garbage collector does not close worlds. Copied movement buffers still belong to the caller
-after the world closes. Contact events, sensor events, and joints are still planned.
+The garbage collector does not close worlds. Copied event buffers still belong to the caller after
+the world closes. Contact events and joints are still planned.
 
 ## Specifications
 

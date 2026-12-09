@@ -132,7 +132,7 @@ static enum call_result close_body(world_control* world, intnat owner, uint64_t 
 
     b2DestroyBody(b2LoadBodyId(entry->identity.native_id));
     while (entry->first_shape != NULL)
-        box2d_forget_shape(world, entry->first_shape);
+        box2d_retire_shape(world, entry->first_shape);
     box2d_registry_remove(&world->bodies, &entry->identity);
     free(entry);
     return WORLD_OK;

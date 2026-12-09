@@ -4,7 +4,6 @@
 #include <caml/bigarray.h>
 #include <caml/memory.h>
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define MOVEMENT_ROW_BYTES (sizeof(int64_t) + 4 * sizeof(float) + sizeof(int32_t))
@@ -21,7 +20,6 @@ typedef struct {
 
 /* Field order and metadata indices match Event.Movement.buffer in box2d.ml. */
 enum buffer_field { CAPACITY, BODIES, X, Y, COSINE, SINE, FELL_ASLEEP, METADATA, FIELD_COUNT };
-enum metadata_field { ROW_COUNT, WORLD_TOKEN, STEP_SEQUENCE, METADATA_COUNT };
 
 typedef struct {
     size_t           capacity;
@@ -30,7 +28,7 @@ typedef struct {
 } movement_destination;
 
 /* Called only for a nonempty snapshot. Column offsets use the allocated capacity. */
-static movement_columns snapshot_columns(const box2d_movement_snapshot* snapshot) {
+static movement_columns snapshot_columns(const box2d_event_snapshot* snapshot) {
     size_t         capacity = snapshot->capacity;
     unsigned char* storage  = snapshot->storage;
     unsigned char* vectors  = storage + capacity * sizeof(int64_t);
@@ -43,34 +41,16 @@ static movement_columns snapshot_columns(const box2d_movement_snapshot* snapshot
                               .fell_asleep = (int32_t*)(vectors + 4 * stride)};
 }
 
-static bool reserve(box2d_movement_snapshot* snapshot, size_t count) {
-    if (count <= snapshot->capacity) return true;
-    const size_t limit = SIZE_MAX / MOVEMENT_ROW_BYTES;
-    if (count > limit) return false;
-    size_t capacity = snapshot->capacity == 0 ? 16 : snapshot->capacity;
-    while (capacity < count) {
-        if (capacity > limit / 2) {
-            capacity = count;
-            break;
-        }
-        capacity *= 2;
-    }
-    void* storage = box2d_snapshot_resize(snapshot->storage, capacity * MOVEMENT_ROW_BYTES);
-    if (storage == NULL) return false;
-    snapshot->storage  = storage;
-    snapshot->capacity = capacity;
-    return true;
-}
-
-enum call_result box2d_capture_movement(world_control* world) {
+enum call_result box2d_stage_movement(world_control* world) {
     b2BodyEvents events = b2World_GetBodyEvents(world->id);
     if (events.moveCount < 0 || (events.moveCount > 0 && events.moveEvents == NULL))
         return INVALID_MOVEMENT_SNAPSHOT;
 
     /* Stage the new snapshot so a failed capture cannot replace the old one. */
-    box2d_movement_snapshot* next = &world->next_movement;
+    box2d_event_snapshot* next = &world->next_movement;
     if (events.moveCount > 0) {
-        if (!reserve(next, (size_t)events.moveCount)) return SNAPSHOT_ALLOCATION_FAILED;
+        if (!box2d_reserve_events(next, (size_t)events.moveCount, MOVEMENT_ROW_BYTES))
+            return SNAPSHOT_ALLOCATION_FAILED;
         movement_columns columns = snapshot_columns(next);
         for (int i = 0; i < events.moveCount; ++i) {
             const b2BodyMoveEvent* event = &events.moveEvents[i];
@@ -89,50 +69,28 @@ enum call_result box2d_capture_movement(world_control* world) {
             columns.fell_asleep[i] = event->fellAsleep ? 1 : 0;
         }
     }
-    next->count                      = events.moveCount;
-    box2d_movement_snapshot previous = world->movement;
-    world->movement                  = *next;
-    world->next_movement             = previous;
+    next->count = events.moveCount;
     return WORLD_OK;
 }
 
-void box2d_clear_movement(world_control* world) {
-    free(world->movement.storage);
-    free(world->next_movement.storage);
-    world->movement      = (box2d_movement_snapshot){0};
-    world->next_movement = (box2d_movement_snapshot){0};
-}
-
-static const struct caml_ba_array* read_column(value column, int kind, intnat length) {
-    /* Typed callers supply a Bigarray. Check its shape before reading data. */
-    if (!Is_block(column) || Tag_val(column) != Custom_tag ||
-        Wosize_val(column) * sizeof(value) < SIZEOF_BA_ARRAY + sizeof(intnat) + sizeof(value))
-        return NULL;
-    const struct caml_ba_array* array = Caml_ba_array_val(column);
-    if (array->num_dims != 1 || (array->flags & CAML_BA_KIND_MASK) != kind ||
-        (array->flags & CAML_BA_LAYOUT_MASK) != CAML_BA_C_LAYOUT || array->dim[0] != length ||
-        (length > 0 && array->data == NULL))
-        return NULL;
-    return array;
-}
-
 static bool read_destination(value buffer, movement_destination* dest) {
-    if (!Is_block(buffer) || Tag_val(buffer) != 0 || Wosize_val(buffer) != FIELD_COUNT ||
-        !Is_long(Field(buffer, CAPACITY)))
+    intnat capacity;
+    if (!box2d_read_event_capacity(buffer, FIELD_COUNT, MOVEMENT_ROW_BYTES, &capacity))
         return false;
-    intnat capacity = Long_val(Field(buffer, CAPACITY));
-    if (capacity < 0 || (uintnat)capacity > (uintnat)Max_long / MOVEMENT_ROW_BYTES) return false;
     const struct caml_ba_array* bodies =
-        read_column(Field(buffer, BODIES), CAML_BA_INT64, capacity);
-    const struct caml_ba_array* x = read_column(Field(buffer, X), CAML_BA_FLOAT32, capacity);
-    const struct caml_ba_array* y = read_column(Field(buffer, Y), CAML_BA_FLOAT32, capacity);
+        box2d_read_event_column(Field(buffer, BODIES), CAML_BA_INT64, capacity);
+    const struct caml_ba_array* x =
+        box2d_read_event_column(Field(buffer, X), CAML_BA_FLOAT32, capacity);
+    const struct caml_ba_array* y =
+        box2d_read_event_column(Field(buffer, Y), CAML_BA_FLOAT32, capacity);
     const struct caml_ba_array* cosine =
-        read_column(Field(buffer, COSINE), CAML_BA_FLOAT32, capacity);
-    const struct caml_ba_array* sine = read_column(Field(buffer, SINE), CAML_BA_FLOAT32, capacity);
+        box2d_read_event_column(Field(buffer, COSINE), CAML_BA_FLOAT32, capacity);
+    const struct caml_ba_array* sine =
+        box2d_read_event_column(Field(buffer, SINE), CAML_BA_FLOAT32, capacity);
     const struct caml_ba_array* asleep =
-        read_column(Field(buffer, FELL_ASLEEP), CAML_BA_INT32, capacity);
+        box2d_read_event_column(Field(buffer, FELL_ASLEEP), CAML_BA_INT32, capacity);
     const struct caml_ba_array* metadata =
-        read_column(Field(buffer, METADATA), CAML_BA_INT64, METADATA_COUNT);
+        box2d_read_event_column(Field(buffer, METADATA), CAML_BA_INT64, EVENT_METADATA_COUNT);
     if (bodies == NULL || x == NULL || y == NULL || cosine == NULL || sine == NULL ||
         asleep == NULL || metadata == NULL)
         return false;
@@ -171,9 +129,7 @@ static void copy_snapshot(const world_control* world, int64_t token, movement_de
         memcpy(dest.columns.sine, source.sine, count * sizeof(float));
         memcpy(dest.columns.fell_asleep, source.fell_asleep, count * sizeof(int32_t));
     }
-    dest.metadata[ROW_COUNT]     = (int64_t)count;
-    dest.metadata[WORLD_TOKEN]   = token;
-    dest.metadata[STEP_SEQUENCE] = world->step_sequence;
+    box2d_write_event_metadata(dest.metadata, world->movement.count, token, world->step_sequence);
 }
 
 CAMLprim value ocaml_box2d_movement_copy(value handle, value owner, value token, value buffer) {

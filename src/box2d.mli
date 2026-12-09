@@ -114,7 +114,7 @@ module World : sig
       world. *)
 
   val step : t -> dt:float -> substeps:int -> unit
-  (** Advance the world once and capture movement events. Start with
+  (** Advance the world once and capture movement and sensor events. Start with
       [dt = 1. /. 60.] seconds and [substeps = 4].
 
       Raise [Invalid_argument] if the world is closed, another native call is
@@ -473,4 +473,53 @@ module Event : sig
     val read : World.t -> row array
     (** Allocate a copy of the current rows in native order. *)
   end
+
+  type sensor_event = { sensor_token : int64; visitor_token : int64 }
+  (** The overlapping shapes. An end event can name destroyed shapes in either
+      field. *)
+
+  module type Sensor_events = sig
+    type buffer
+
+    val create : capacity:int -> buffer
+    (** Allocate caller-owned columns. The new buffer has no rows or metadata.
+    *)
+
+    val capacity : buffer -> int
+
+    val length : buffer -> int
+
+    val world_token : buffer -> int64 option
+
+    val step_sequence : buffer -> int64 option
+
+    val count : World.t -> int
+    (** Count this event family in the last completed step. Return zero before
+        the first step. *)
+
+    val copy_into : World.t -> buffer -> copy_result
+    (** Copy rows in native order. [Need_capacity] leaves the destination
+        unchanged. Successful copies record the source world and, if one has
+        completed, its step. *)
+
+    val sensors : buffer -> Movement.token_column
+    (** Sensor tokens. Only indices below [length] are valid. Do not access the
+        buffer or its columns while a copy uses it. *)
+
+    val visitors : buffer -> Movement.token_column
+    (** Visitor tokens with the same length and access rules as [sensors]. *)
+
+    val rows : buffer -> sensor_event array
+    (** Allocate records for the valid rows without borrowing the buffer. *)
+
+    val read : World.t -> sensor_event array
+    (** Allocate a copy of the current rows in native order. *)
+  end
+
+  module Sensor_begin : Sensor_events
+  (** Overlaps that began during the last completed step. *)
+
+  module Sensor_end : Sensor_events
+  (** Overlaps that ended during the last completed step, including destroyed
+      shapes. *)
 end

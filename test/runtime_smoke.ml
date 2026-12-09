@@ -16,10 +16,19 @@ external snapshot_resizes : unit -> int = "ocaml_box2d_test_snapshot_resizes"
 external invalidate_movement : unit -> unit
   = "ocaml_box2d_test_invalidate_movement"
 
+external retired_sensor_begin : unit -> unit
+  = "ocaml_box2d_test_retired_sensor_begin"
+
+external replay_sensor_end : unit -> unit = "ocaml_box2d_test_replay_sensor_end"
+
+external reuse_circle_id : unit -> unit = "ocaml_box2d_test_reuse_circle_id"
+
 external movement_buffer_valid : 'a -> bool
   = "ocaml_box2d_test_movement_buffer_valid"
 
 module Movement = Event.Movement
+module Sensor_begin = Event.Sensor_begin
+module Sensor_end = Event.Sensor_end
 
 exception Stop
 
@@ -55,6 +64,10 @@ let test_gate () =
           expect_busy "World.create" (fun () -> World.with_world config ignore);
           expect_busy "World.step" (fun () -> step world);
           expect_busy "Event.Movement.count" (fun () -> Movement.count world);
+          expect_busy "Event.Sensor_begin.count" (fun () ->
+              Sensor_begin.count world);
+          expect_busy "Event.Sensor_end.copy_into" (fun () ->
+              Sensor_end.copy_into world (Sensor_end.create ~capacity:0));
           expect_busy "Event.Movement.copy_into" (fun () ->
               Movement.copy_into world (Movement.create ~capacity:0));
           expect_busy "World.destroy" (fun () -> World.destroy world);
@@ -280,6 +293,113 @@ let test_snapshot_identity_failure () =
       then failwith "ID fault changed an earlier copy");
   expect_count 0
 
+let sensor_config = World.config ~gravity:Vec2.zero ~sleep:false ()
+
+let sensor_scene world x =
+  let ground = Body.create world (Body.config ()) in
+  let sensor =
+    Shape.create ground
+      (Shape.config ~sensor:true ~sensor_events:true ())
+      (Geometry.circle ~center:Vec2.zero ~radius:2.)
+  in
+  let moving =
+    Body.create world (Body.config ~kind:Dynamic ~position:(Vec2.v x 0.) ())
+  in
+  let visitor =
+    Shape.create moving
+      (Shape.config ~sensor_events:true ())
+      (Geometry.circle ~center:Vec2.zero ~radius:0.25)
+  in
+  (sensor, moving, visitor)
+
+let expect_failed_sensor_world world sequence =
+  if World.step_sequence world <> sequence then
+    failwith "Sensor failure lost the advanced step";
+  let reject f =
+    match f () with
+    | exception Error { kind = Failed_world; _ } -> ()
+    | _ -> failwith "A failed world exposed an event snapshot"
+  in
+  reject (fun () -> Sensor_begin.count world);
+  reject (fun () -> Sensor_end.read world);
+  reject (fun () -> Movement.count world)
+
+let test_sensor_allocation_failure () =
+  World.with_world sensor_config (fun world ->
+      let _, visitor, _ = sensor_scene world 8. in
+      (* Warm both movement allocations. The next growth is a sensor begin. *)
+      step world;
+      step world;
+      let movement = Movement.create ~capacity:1 in
+      if
+        Movement.copy_into world movement <> Copied 1
+        || Sensor_begin.count world <> 0
+      then failwith "Wrong setup for sensor allocation fault";
+      let previous = Movement.rows movement in
+      Body.set_transform visitor
+        (Transform.v ~position:(Vec2.v 0.5 0.) ~angle:0.);
+      fail_snapshot_resize ();
+      (match step world with
+      | exception Out_of_memory -> ()
+      | _ -> failwith "Expected sensor capture allocation failure");
+      expect_failed_sensor_world world 3L;
+      if
+        Movement.rows movement <> previous
+        || Movement.step_sequence movement <> Some 2L
+      then failwith "Sensor fault changed the previous movement copy");
+  expect_count 0
+
+let expect_sensor_identity_failure world sequence =
+  (match step world with
+  | exception Error { operation = "World.step"; kind = Invalid_native_state; _ }
+    ->
+      ()
+  | _ -> failwith "Sensor capture accepted an invalid identity");
+  expect_failed_sensor_world world sequence
+
+let test_sensor_identity_failure () =
+  World.with_world sensor_config (fun world ->
+      let _, _, visitor = sensor_scene world 0.5 in
+      step world;
+      if Sensor_begin.count world <> 1 then
+        failwith "Missing initial sensor overlap";
+      Shape.destroy visitor;
+      retired_sensor_begin ();
+      expect_sensor_identity_failure world 2L);
+  expect_count 0;
+  World.with_world sensor_config (fun world ->
+      let _, _, visitor = sensor_scene world 0.5 in
+      step world;
+      Shape.destroy visitor;
+      step world;
+      if Sensor_end.count world <> 1 then
+        failwith "Missing end event before expiry";
+      replay_sensor_end ();
+      expect_sensor_identity_failure world 3L);
+  expect_count 0
+
+let test_retained_shape_collision () =
+  World.with_world config (fun world ->
+      let body = Body.create world (Body.config ()) in
+      let make () =
+        Shape.create body (Shape.config ())
+          (Geometry.circle ~center:Vec2.zero ~radius:0.5)
+      in
+      let shape = make () in
+      Shape.destroy shape;
+      if Shape.find world (Shape.token shape) <> None then
+        failwith "Retained shape resolved as live";
+      reuse_circle_id ();
+      (match make () with
+      | exception
+          Error
+            { operation = "Shape.create"; kind = Invalid_native_state; message }
+        when message = "Box2D reused a retained shape ID." ->
+          ()
+      | _ -> failwith "Retained native ID collision was not reported");
+      expect_failed_sensor_world world 0L);
+  expect_count 0
+
 let () =
   test_gate ();
   test_scope ();
@@ -289,5 +409,8 @@ let () =
   test_snapshot_reuse ();
   test_snapshot_failure ();
   test_snapshot_identity_failure ();
+  test_sensor_allocation_failure ();
+  test_sensor_identity_failure ();
+  test_retained_shape_collision ();
   Gc.full_major ();
   print_endline "World gate and cleanup tests passed"

@@ -60,14 +60,37 @@ static enum call_result resolve_shape(world_control* world, intnat owner, uint64
     return WORLD_OK;
 }
 
-void box2d_forget_shape(world_control* world, shape_entry* entry) {
+void box2d_retire_shape(world_control* world, shape_entry* entry) {
     if (entry->previous != NULL)
         entry->previous->next = entry->next;
     else
         entry->body->first_shape = entry->next;
     if (entry->next != NULL) entry->next->previous = entry->previous;
-    box2d_registry_remove(&world->shapes, &entry->identity);
-    free(entry);
+    box2d_registry_retire(&world->shapes, &entry->identity);
+    /* Reuse the existing entry without allocating after native destruction. */
+    entry->body           = NULL;
+    entry->previous       = NULL;
+    entry->next           = world->retired_shapes;
+    world->retired_shapes = entry;
+}
+
+void box2d_clear_retired_shapes(world_control* world) {
+    while (world->retired_shapes != NULL) {
+        shape_entry* entry    = world->retired_shapes;
+        world->retired_shapes = entry->next;
+        box2d_registry_remove(&world->shapes, &entry->identity);
+        free(entry);
+    }
+}
+
+bool box2d_event_shape_token(const world_control* world, b2ShapeId id, bool allow_retired,
+                             int64_t* token) {
+    const box2d_entry* key = box2d_registry_find_native(&world->shapes, b2StoreShapeId(id));
+    if (key == NULL || key->token == 0 || key->token > INT64_MAX) return false;
+    const shape_entry* entry = (const shape_entry*)key;
+    if (entry->body == NULL && !allow_retired) return false;
+    *token = (int64_t)key->token;
+    return true;
 }
 
 /* Bound the terms used when Box2D combines shape masses. Absolute moments
@@ -142,7 +165,13 @@ static enum call_result open_shape(world_control* world, intnat owner, uint64_t 
         .next     = body->first_shape
     };
     if (!box2d_registry_insert(&world->shapes, &entry->identity)) {
+        const box2d_entry* existing =
+            box2d_registry_find_native(&world->shapes, entry->identity.native_id);
         free(entry);
+        if (existing != NULL && ((const shape_entry*)existing)->body == NULL) {
+            world->failed = true;
+            return RETAINED_SHAPE_COLLISION;
+        }
         return box2d_registry_inconsistent(world);
     }
     if (entry->next != NULL) entry->next->previous = entry;
@@ -172,7 +201,7 @@ CAMLprim value ocaml_box2d_shape_destroy(value handle, value owner, value token)
         resolve_shape(world, Long_val(owner), (uint64_t)Int64_val(token), &entry);
     if (status == WORLD_OK) {
         b2DestroyShape(b2LoadShapeId(entry->identity.native_id), true);
-        box2d_forget_shape(world, entry);
+        box2d_retire_shape(world, entry);
     } else if (status == WORLD_CLOSED || status == SHAPE_CLOSED) {
         status = WORLD_OK;
     }

@@ -13,9 +13,11 @@
   (language c)
   (names
    body_stubs
+   event_buffers
    movement_stubs
    registry
    runtime_stubs
+   sensor_stubs
    shape_geometry
    shape_stubs
    version_stubs
