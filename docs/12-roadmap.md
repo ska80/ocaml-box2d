@@ -68,7 +68,9 @@ Exit gate: all required correctness and CI jobs pass. Resolve provisional perfor
 targets. Review opam naming and license. Publish the release only after these gates pass.
 
 The [replay fixture](31-m4-deterministic-replay.md) compares exact state and events at one and four
-workers with a direct C run. Beads epic `ocaml-box2d-m4` tracks the remaining qualification work.
+workers with a direct C run. The [seeded property tests](32-m4-property-tests.md) cover resource
+lifetimes, geometry, and buffer boundaries. Beads epic `ocaml-box2d-m4` tracks the remaining
+qualification work.
 
 ## M5: Lamplane adapter (external project)
 

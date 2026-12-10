@@ -136,6 +136,23 @@
     -Wextra
     -Wpedantic))))
 
+(test
+ (name property_smoke)
+ (modules
+  property_smoke
+  property_support
+  resource_properties
+  geometry_properties
+  buffer_properties)
+ (libraries box2d)
+ (modes native byte)
+ (deps ../src/dllbox2d_stubs%{ext_dll})
+ (action
+  (setenv
+   CAML_LD_LIBRARY_PATH
+   ../src
+   (run %{test}))))
+
 ; Finish OCaml runtime cleanup before LeakSanitizer checks for leaks.
 
 (rule
@@ -165,4 +182,5 @@
     (run ./debug_smoke.exe)
     (run ./replay_smoke.exe)
     (run ./replay_native_smoke.exe)
+    (run ./property_smoke.exe)
     (run ./runtime_smoke.exe)))))

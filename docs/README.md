@@ -41,6 +41,7 @@ new physics engine.
 | [29-m3-spatial-queries.md](29-m3-spatial-queries.md) | M3 ray casts, AABB candidates, shape casts, and query measurements |
 | [30-m3-debug-geometry.md](30-m3-debug-geometry.md) | M3 debug snapshots, capture measurements, and exit checks |
 | [31-m4-deterministic-replay.md](31-m4-deterministic-replay.md) | M4 replay fixture, trace format, and direct C comparison |
+| [32-m4-property-tests.md](32-m4-property-tests.md) | M4 seeded cases and failure reduction |
 
 ## Reading rules
 
