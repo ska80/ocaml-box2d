@@ -42,6 +42,7 @@ new physics engine.
 | [30-m3-debug-geometry.md](30-m3-debug-geometry.md) | M3 debug snapshots, capture measurements, and exit checks |
 | [31-m4-deterministic-replay.md](31-m4-deterministic-replay.md) | M4 replay fixture, trace format, and direct C comparison |
 | [32-m4-property-tests.md](32-m4-property-tests.md) | M4 seeded cases and failure reduction |
+| [33-m4-free-motion-benchmark.md](33-m4-free-motion-benchmark.md) | M4 matched free-motion timing, allocation, and raw data |
 
 ## Reading rules
 

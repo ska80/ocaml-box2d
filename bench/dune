@@ -5,4 +5,41 @@
   joint_threshold_transfer
   query_casts
   transform_reads)
+ (modules
+  contact_transfer
+  debug_capture
+  joint_threshold_transfer
+  query_casts
+  transform_reads)
  (libraries box2d unix))
+
+(executable
+ (name free_motion)
+ (modules free_motion)
+ (libraries box2d)
+ (link_flags
+  (:standard
+   -cclib
+   -Wl,--wrap=b2World_Step
+   -cclib
+   -Wl,--wrap=box2d_clear_retired_shapes
+   -cclib
+   -Wl,--wrap=box2d_snapshot_resize))
+ (foreign_stubs
+  (language c)
+  (names free_motion_probe)
+  (include_dirs ../src)
+  (flags
+   (:standard
+    (:include ../config/c_flags.sexp)
+    -std=c17
+    -ffp-contract=off
+    -Wall
+    -Wextra
+    -Wpedantic))))
+
+; Build the driver without timing it inside the unit-test runner.
+
+(alias
+ (name performance)
+ (deps free_motion.exe))

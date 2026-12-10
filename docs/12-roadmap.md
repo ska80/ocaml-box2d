@@ -69,8 +69,9 @@ targets. Review opam naming and license. Publish the release only after these ga
 
 The [replay fixture](31-m4-deterministic-replay.md) compares exact state and events at one and four
 workers with a direct C run. The [seeded property tests](32-m4-property-tests.md) cover resource
-lifetimes, geometry, and buffer boundaries. Beads epic `ocaml-box2d-m4` tracks the remaining
-qualification work.
+lifetimes, geometry, and buffer boundaries. The [free-motion
+benchmark](33-m4-free-motion-benchmark.md) records matched C and OCaml timing and copy
+allocation. Beads epic `ocaml-box2d-m4` tracks the remaining qualification work.
 
 ## M5: Lamplane adapter (external project)
 
