@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure matched motion, sparse movement, or active stacks."""
+"""Measure matched motion, active stacks, or contact and sensor reports."""
 
 import argparse
 import csv
@@ -47,6 +47,8 @@ RUN_FIELDS = (
     "copy_probe_bytes",
     "box2d_closed_bytes",
     *STABILITY_FIELDS,
+    "warm_event_fingerprint",
+    "end_event_fingerprint",
 )
 KEY = ("bodies", "mode", "run")
 
@@ -176,7 +178,9 @@ def main():
     affinity = parser.add_mutually_exclusive_group()
     affinity.add_argument("--cpu", type=int, help="single CPU (default 0)")
     affinity.add_argument("--cpus", type=cpu_list, help="comma-separated CPU set")
-    parser.add_argument("--scene", choices=("motion", "stacking"), default="motion")
+    parser.add_argument(
+        "--scene", choices=("motion", "stacking", "events"), default="motion"
+    )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--active-percent", type=int, default=100)
     parser.add_argument("--bodies", type=int, nargs="+")
@@ -185,9 +189,11 @@ def main():
     parser.add_argument("--runs", type=int, default=5)
     args = parser.parse_args()
     if args.bodies is None:
-        args.bodies = (
-            [1000, 5000, 10000] if args.scene == "stacking" else [1000, 10000, 50000]
-        )
+        args.bodies = {
+            "motion": [1000, 10000, 50000],
+            "stacking": [1000, 5000, 10000],
+            "events": [500, 5000],
+        }[args.scene]
     if (
         min(args.bodies) < 1
         or max(args.bodies) > 100000
@@ -205,8 +211,10 @@ def main():
         parser.error("workers must fit the selected CPU set and Box2D's worker limit")
     if not 0 <= args.active_percent <= 100:
         parser.error("active percent must be between 0 and 100")
-    if args.scene == "stacking" and args.active_percent != 100:
-        parser.error("stacking requires every dynamic body to be active")
+    if args.scene != "motion" and args.active_percent != 100:
+        parser.error("stacking and events require every dynamic body to be active")
+    if args.scene == "events" and any(count % 4 for count in args.bodies):
+        parser.error("the event scene needs a multiple of four visitors")
     prefix = args.box2d_prefix.resolve(strict=True)
     env = os.environ.copy()
     for key in (
@@ -300,6 +308,11 @@ def main():
             "ticks": args.ticks,
             "runs": args.runs,
         }
+        if args.scene == "events":
+            metadata["shape_count"] = {count: 2 * count for count in args.bodies}
+            metadata["rows_per_sensor_or_contact_family"] = {
+                count: count // 4 for count in args.bodies
+            }
         (args.output / "build.json").write_text(json.dumps(metadata, indent=2) + "\n")
         with (
             (args.output / "ticks.csv").open("w", newline="") as ticks_file,
@@ -321,7 +334,12 @@ def main():
                         summary, rows = read_run(executable, args, count, env)
                         checksum = float(summary["checksum"])
                         stability = tuple(int(summary[key]) for key in STABILITY_FIELDS)
-                        outcome = (checksum, stability)
+                        outcome = (
+                            checksum,
+                            stability,
+                            summary["warm_event_fingerprint"],
+                            summary["end_event_fingerprint"],
+                        )
                         if not math.isfinite(
                             checksum
                         ) or outcome != reference.setdefault(count, outcome):

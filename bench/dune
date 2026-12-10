@@ -15,7 +15,7 @@
 
 (executable
  (name free_motion)
- (modules free_motion)
+ (modules free_motion event_workload)
  (libraries box2d)
  (link_flags
   (:standard

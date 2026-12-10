@@ -7,7 +7,7 @@ external counter : int -> int = "ocaml_box2d_bench_counter" [@@noalloc]
 
 external native_bytes : unit -> int = "ocaml_box2d_bench_native_bytes"
 
-type scene = Motion | Stacking
+type scene = Motion | Stacking | Events
 
 let prepare_motion world count active =
   let shape = Shape.config () in
@@ -110,6 +110,7 @@ let () =
           match scene with
           | "motion" -> Motion
           | "stacking" -> Stacking
+          | "events" -> Events
           | _ -> invalid_arg "Unknown benchmark scene"
         in
         ( int_of_string n,
@@ -127,12 +128,14 @@ let () =
     count < 1 || count > 100_000 || warmup < 2 || ticks < 1 || ticks > 100_000
     || active_percent < 0 || active_percent > 100
   then invalid_arg "Unsupported benchmark sizes";
-  if scene = Stacking && active_percent <> 100 then
-    invalid_arg "Stacking requires every dynamic body to be active";
+  if scene <> Motion && active_percent <> 100 then
+    invalid_arg "The scene requires every dynamic body to be active";
+  if scene = Events && count mod 4 <> 0 then
+    invalid_arg "The event scene needs a multiple of four visitors";
   let active = count * active_percent / 100 in
   let gravity =
     match scene with
-    | Motion -> Vec2.zero
+    | Motion | Events -> Vec2.zero
     | Stacking -> Vec2.v 0. (-10.)
   in
   let config =
@@ -141,35 +144,64 @@ let () =
   let native = Array.make ticks 0 and capture = Array.make ticks 0 in
   let step_total = Array.make ticks 0 and transfer = Array.make ticks 0 in
   let application = Array.make ticks 0 and total = Array.make ticks 0 in
-  let checksum, summary, quality =
+  let checksum, summary, quality, warm_fingerprint, end_fingerprint =
     World.with_world config (fun world ->
-        let stack_ids =
+        let stack_ids, event_scene =
           match scene with
           | Motion ->
               prepare_motion world count active;
-              None
-          | Stacking -> Some (prepare_stacks world count)
+              (None, None)
+          | Stacking -> (Some (prepare_stacks world count), None)
+          | Events -> (None, Some (Event_workload.prepare world count))
         in
         let start = clock () in
         let destination = Move.create ~capacity:active in
+        let event_outputs =
+          Option.map
+            (fun scenario -> (scenario, Event_workload.create_buffers scenario))
+            event_scene
+        in
+        let place tick =
+          Option.iter
+            (fun scenario -> Event_workload.place scenario tick)
+            event_scene
+        in
+        let fingerprint () =
+          match event_outputs with
+          | None -> 0l
+          | Some (scenario, buffers) ->
+              Event_workload.fingerprint scenario buffers
+        in
         let check_stability () =
           match stack_ids with
           | None -> [ -1; -1; -1 ]
           | Some ids -> stability ids destination count
         in
         let caller_alloc = clock () - start in
-        let copy () =
-          match Move.copy_into world destination with
+        let copy tick =
+          (match Move.copy_into world destination with
           | Copied n when n = active -> ()
-          | _ -> failwith "Wrong movement row count"
+          | _ -> failwith "Wrong movement row count");
+          match event_outputs with
+          | None -> ()
+          | Some (scenario, buffers) ->
+              Event_workload.copy_into world scenario ~tick buffers
+        in
+        let process_all () =
+          let movement = process destination active in
+          match event_outputs with
+          | None -> movement
+          | Some (_, buffers) -> movement +. Event_workload.process buffers
         in
         let step () = World.step world ~dt:(1. /. 60.) ~substeps:4 in
-        for _ = 1 to warmup do
+        for tick = 1 to warmup do
+          place tick;
           step ();
-          copy ();
-          ignore (process destination active)
+          copy tick;
+          ignore (process_all ())
         done;
         let warm_quality = check_stability () in
+        let warm_fingerprint = fingerprint () in
         let warm_bytes = native_bytes () in
         let grows = counter 2
         and stage_bytes = counter 3
@@ -180,12 +212,14 @@ let () =
         (* quick_stat's byte counters can lag until the next collection. *)
         let before_bytes = Gc.allocated_bytes () in
         for i = 0 to ticks - 1 do
+          let tick = i + warmup + 1 in
+          place tick;
           let t0 = clock () in
           step ();
           let t1 = clock () in
-          copy ();
+          copy tick;
           let t2 = clock () in
-          checksum := !checksum +. process destination active;
+          checksum := !checksum +. process_all ();
           let t3 = clock () in
           native.(i) <- counter 0;
           capture.(i) <- counter 1;
@@ -198,6 +232,7 @@ let () =
         let after = Gc.quick_stat () in
         let end_bytes = native_bytes () in
         let end_quality = check_stability () in
+        let end_fingerprint = fingerprint () in
         if counter 2 <> grows then failwith "Snapshot grew during measurement";
         for i = 0 to ticks - 1 do
           if
@@ -212,7 +247,7 @@ let () =
         Gc.full_major ();
         let copy_before = Gc.allocated_bytes () in
         for _ = 1 to probes do
-          copy ()
+          copy (warmup + ticks)
         done;
         let copy_bytes = int_of_float (Gc.allocated_bytes () -. copy_before) in
         ( !checksum,
@@ -230,11 +265,14 @@ let () =
             probes;
             copy_bytes;
           ],
-          warm_quality @ end_quality ))
+          warm_quality @ end_quality,
+          warm_fingerprint,
+          end_fingerprint ))
   in
   let summary = summary @ [ native_bytes () ] @ quality in
-  Printf.printf "summary,%.17g,%s\n" checksum
-    (String.concat "," (List.map string_of_int summary));
+  Printf.printf "summary,%.17g,%s,%08lx,%08lx\n" checksum
+    (String.concat "," (List.map string_of_int summary))
+    warm_fingerprint end_fingerprint;
   for i = 0 to ticks - 1 do
     Printf.printf "%d,%d,%d,%d,%d,%d\n" native.(i) capture.(i) step_total.(i)
       transfer.(i) application.(i) total.(i)

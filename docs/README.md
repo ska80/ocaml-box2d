@@ -45,6 +45,7 @@ new physics engine.
 | [33-m4-free-motion-benchmark.md](33-m4-free-motion-benchmark.md) | M4 matched free-motion timing, allocation, and raw data |
 | [34-m4-sleeping-and-workers.md](34-m4-sleeping-and-workers.md) | M4 sparse movement and native worker scaling |
 | [35-m4-stacking-benchmark.md](35-m4-stacking-benchmark.md) | M4 matched stacked columns, stability, and tail latency |
+| [36-m4-contact-sensor-benchmark.md](36-m4-contact-sensor-benchmark.md) | M4 matched contact and sensor timing, allocation, and sanitizer evidence |
 
 ## Reading rules
 
