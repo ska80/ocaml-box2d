@@ -67,6 +67,9 @@ checks passed on the reference host. Beads epic `ocaml-box2d-m3` records the wor
 Exit gate: all required correctness and CI jobs pass. Resolve provisional performance
 targets. Review opam naming and license. Publish the release only after these gates pass.
 
+The [replay fixture](31-m4-deterministic-replay.md) compares exact state and events at one and four
+workers with a direct C run. Beads epic `ocaml-box2d-m4` tracks the remaining qualification work.
+
 ## M5: Lamplane adapter (external project)
 
 Implement the optional adapter in Lamplane after release 0.1. Start with a headless scene and a

@@ -101,6 +101,41 @@
     -Wextra
     -Wpedantic))))
 
+(library
+ (name replay_fixture)
+ (modules replay_fixture)
+ (libraries box2d))
+
+(test
+ (name replay_smoke)
+ (modules replay_smoke)
+ (libraries replay_fixture)
+ (modes native byte)
+ (deps ../src/dllbox2d_stubs%{ext_dll})
+ (action
+  (setenv
+   CAML_LD_LIBRARY_PATH
+   ../src
+   (run %{test}))))
+
+(test
+ (name replay_native_smoke)
+ (modules replay_native_smoke)
+ (libraries replay_fixture)
+ (modes native)
+ (foreign_stubs
+  (language c)
+  (names replay_native_stubs)
+  (include_dirs ../src)
+  (flags
+   (:standard
+    (:include ../config/c_flags.sexp)
+    -std=c17
+    -ffp-contract=off
+    -Wall
+    -Wextra
+    -Wpedantic))))
+
 ; Finish OCaml runtime cleanup before LeakSanitizer checks for leaks.
 
 (rule
@@ -128,4 +163,6 @@
     (run ./joint_event_smoke.exe)
     (run ./query_smoke.exe)
     (run ./debug_smoke.exe)
+    (run ./replay_smoke.exe)
+    (run ./replay_native_smoke.exe)
     (run ./runtime_smoke.exe)))))

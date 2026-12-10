@@ -17,11 +17,9 @@ joints](docs/25-m3-distance-joints.md), [hinges and sliders](docs/26-m3-axis-joi
 wheel, and motor joints](docs/27-m3-weld-wheel-motor.md). Copy [joint threshold
 reports](docs/28-m3-joint-threshold-events.md) after a step. Search live shapes with [ray casts,
 shape casts, or AABB queries](docs/29-m3-spatial-queries.md). Capture [debug
-geometry](docs/30-m3-debug-geometry.md) without a renderer. There is no opam release yet.
-
-## Planned features
-
-- Deterministic simulation tests and native C performance comparisons.
+geometry](docs/30-m3-debug-geometry.md) without a renderer. The [replay
+fixture](docs/31-m4-deterministic-replay.md) matches the native C results on the reference host.
+There is no opam release yet. Matched performance tests and release qualification remain in M4.
 
 ## Requirements
 

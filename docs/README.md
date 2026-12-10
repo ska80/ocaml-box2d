@@ -40,6 +40,7 @@ new physics engine.
 | [28-m3-joint-threshold-events.md](28-m3-joint-threshold-events.md) | M3 joint thresholds, copied events, and transfer measurements |
 | [29-m3-spatial-queries.md](29-m3-spatial-queries.md) | M3 ray casts, AABB candidates, shape casts, and query measurements |
 | [30-m3-debug-geometry.md](30-m3-debug-geometry.md) | M3 debug snapshots, capture measurements, and exit checks |
+| [31-m4-deterministic-replay.md](31-m4-deterministic-replay.md) | M4 replay fixture, trace format, and direct C comparison |
 
 ## Reading rules
 

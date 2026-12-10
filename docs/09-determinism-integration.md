@@ -29,6 +29,9 @@ DET-07. The binding does not promise rollback determinism or complete native sta
 serialization. Replay from initial state and ordered commands. Position and velocity do not capture
 all solver state.
 
+See the [replay fixture and its test results](31-m4-deterministic-replay.md) for the reference
+comparison.
+
 ## Lamplane integration contract
 
 The adapter belongs in Lamplane, not this repository. The proposed Dune library name is
