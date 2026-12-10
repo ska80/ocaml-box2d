@@ -43,6 +43,7 @@ new physics engine.
 | [31-m4-deterministic-replay.md](31-m4-deterministic-replay.md) | M4 replay fixture, trace format, and direct C comparison |
 | [32-m4-property-tests.md](32-m4-property-tests.md) | M4 seeded cases and failure reduction |
 | [33-m4-free-motion-benchmark.md](33-m4-free-motion-benchmark.md) | M4 matched free-motion timing, allocation, and raw data |
+| [34-m4-sleeping-and-workers.md](34-m4-sleeping-and-workers.md) | M4 sparse movement and native worker scaling |
 
 ## Reading rules
 

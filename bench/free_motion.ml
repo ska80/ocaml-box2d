@@ -7,15 +7,30 @@ external counter : int -> int = "ocaml_box2d_bench_counter" [@@noalloc]
 
 external native_bytes : unit -> int = "ocaml_box2d_bench_native_bytes"
 
-let prepare world count =
+let prepare world count active =
   let shape = Shape.config () in
   let circle = Geometry.circle ~center:Vec2.zero ~radius:0.25 in
   let velocity = Vec2.v 1.5 0.25 in
+  let mixed = active < count in
   for i = 0 to count - 1 do
-    let position = Vec2.v (float (i mod 256 * 3)) (float (i / 256 * 3)) in
-    let body = Body.create world (Body.config ~kind:Dynamic ~position ()) in
+    let moving = i < active in
+    (* The idle grid is outside the path of the moving grid. *)
+    let row = if moving then i else i - active in
+    let band = if moving then 0 else 2048 in
+    let position =
+      Vec2.v (float (row mod 256 * 3)) (float ((row / 256 * 3) + band))
+    in
+    let definition =
+      if mixed && moving then
+        Body.config ~kind:Dynamic ~position ~sleep:false ()
+      else Body.config ~kind:Dynamic ~position ()
+    in
+    let body = Body.create world definition in
     ignore (Shape.create body shape circle);
-    Body.set_linear_velocity body velocity
+    if moving then Body.set_linear_velocity body velocity
+    else (
+      Body.set_awake body false;
+      if Body.is_awake body then failwith "Could not set the idle body asleep")
   done
 
 let process buffer count =
@@ -33,37 +48,47 @@ let process buffer count =
   !sum
 
 let () =
-  let count, warmup, ticks =
+  let count, warmup, ticks, workers, active_percent =
     match Sys.argv with
-    | [| _; n; warm; ticks |] ->
-        (int_of_string n, int_of_string warm, int_of_string ticks)
+    | [| _; n; warm; ticks; workers; active_percent |] ->
+        ( int_of_string n,
+          int_of_string warm,
+          int_of_string ticks,
+          int_of_string workers,
+          int_of_string active_percent )
     | _ ->
-        invalid_arg "Use free_motion <bodies> <warmup ticks> <measured ticks>"
+        invalid_arg
+          "Use free_motion <bodies> <warmup ticks> <measured ticks> <workers> \
+           <active percent>"
   in
-  if count < 1 || count > 100_000 || warmup < 2 || ticks < 1 || ticks > 100_000
+  if
+    count < 1 || count > 100_000 || warmup < 2 || ticks < 1 || ticks > 100_000
+    || active_percent < 0 || active_percent > 100
   then invalid_arg "Unsupported benchmark sizes";
+  let active = count * active_percent / 100 in
   let config =
-    World.config ~workers:1 ~gravity:Vec2.zero ~sleep:false ~continuous:false ()
+    World.config ~workers ~gravity:Vec2.zero ~sleep:(active < count)
+      ~continuous:false ()
   in
   let native = Array.make ticks 0 and capture = Array.make ticks 0 in
   let step_total = Array.make ticks 0 and transfer = Array.make ticks 0 in
   let application = Array.make ticks 0 and total = Array.make ticks 0 in
   let checksum, summary =
     World.with_world config (fun world ->
-        prepare world count;
+        prepare world count active;
         let start = clock () in
-        let destination = Move.create ~capacity:count in
+        let destination = Move.create ~capacity:active in
         let caller_alloc = clock () - start in
         let copy () =
           match Move.copy_into world destination with
-          | Copied n when n = count -> ()
+          | Copied n when n = active -> ()
           | _ -> failwith "Wrong movement row count"
         in
         let step () = World.step world ~dt:(1. /. 60.) ~substeps:4 in
         for _ = 1 to warmup do
           step ();
           copy ();
-          ignore (process destination count)
+          ignore (process destination active)
         done;
         let warm_bytes = native_bytes () in
         let grows = counter 2
@@ -80,7 +105,7 @@ let () =
           let t1 = clock () in
           copy ();
           let t2 = clock () in
-          checksum := !checksum +. process destination count;
+          checksum := !checksum +. process destination active;
           let t3 = clock () in
           native.(i) <- counter 0;
           capture.(i) <- counter 1;

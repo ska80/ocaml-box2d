@@ -71,7 +71,8 @@ The [replay fixture](31-m4-deterministic-replay.md) compares exact state and eve
 workers with a direct C run. The [seeded property tests](32-m4-property-tests.md) cover resource
 lifetimes, geometry, and buffer boundaries. The [free-motion
 benchmark](33-m4-free-motion-benchmark.md) records matched C and OCaml timing and copy
-allocation. Beads epic `ocaml-box2d-m4` tracks the remaining qualification work.
+allocation. The [sleeping and worker-count cases](34-m4-sleeping-and-workers.md) measure sparse
+movement and scaling. Beads epic `ocaml-box2d-m4` tracks the remaining qualification work.
 
 ## M5: Lamplane adapter (external project)
 

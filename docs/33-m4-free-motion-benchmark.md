@@ -115,8 +115,10 @@ python3 scripts/bench-free-motion.py /tmp/free-motion-10k --bodies 10000
 ```
 
 Use `--box2d-prefix` to select another Box2D 3.2.0 Release install and `--cpu` to select an
-available CPU. `dune build --profile release @performance` builds the OCaml driver without timing it
-in the test runner. The script builds the C comparator with the locked compiler's C compiler.
+available CPU. The same driver supports [sleeping and worker-count
+cases](34-m4-sleeping-and-workers.md). `dune build --profile release @performance` builds the OCaml
+driver without timing it in the test runner. The script builds the C comparator with the locked
+compiler's C compiler.
 
 `dune pkg validate-lockdir`, `dune build @all @install @doc`, `dune runtest --force`, and the native
 sanitizer suite passed locally. This slice records `PERF-01` through `PERF-06` for free motion only.

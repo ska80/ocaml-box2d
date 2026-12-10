@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the paired free-motion benchmark and retain every timed sample."""
+"""Measure matched free motion or sparse movement with sleeping bodies."""
 
 import argparse
 import csv
@@ -65,9 +65,31 @@ def linked_box2d(executable, env):
     raise ValueError(f"{executable} does not load the Release Box2D shared library")
 
 
+def cpu_list(text):
+    try:
+        cpus = [int(part) for part in text.split(",")]
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "use a comma-separated list of CPUs"
+        ) from error
+    if min(cpus) < 0 or len(cpus) != len(set(cpus)):
+        raise argparse.ArgumentTypeError("CPU numbers must be nonnegative and distinct")
+    return sorted(cpus)
+
+
 def read_run(executable, args, count, env):
     process = run(
-        ["taskset", "-c", args.cpu, executable, count, args.warmup, args.ticks],
+        [
+            "taskset",
+            "-c",
+            ",".join(map(str, args.cpus)),
+            executable,
+            count,
+            args.warmup,
+            args.ticks,
+            args.workers,
+            args.active_percent,
+        ],
         env,
         capture=True,
     )
@@ -141,7 +163,11 @@ def main():
         "output", type=Path, help="new directory for raw data and summary"
     )
     parser.add_argument("--box2d-prefix", type=Path, default=ROOT / ".box2d")
-    parser.add_argument("--cpu", type=int, default=0)
+    affinity = parser.add_mutually_exclusive_group()
+    affinity.add_argument("--cpu", type=int, help="single CPU (default 0)")
+    affinity.add_argument("--cpus", type=cpu_list, help="comma-separated CPU set")
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--active-percent", type=int, default=100)
     parser.add_argument("--bodies", type=int, nargs="+", default=[1000, 10000, 50000])
     parser.add_argument("--warmup", type=int, default=120)
     parser.add_argument("--ticks", type=int, default=1000)
@@ -156,8 +182,14 @@ def main():
         or args.runs < 1
     ):
         parser.error("invalid benchmark sizes")
-    if args.cpu not in os.sched_getaffinity(0):
-        parser.error("requested CPU is not available")
+    if args.cpus is None:
+        args.cpus = [0 if args.cpu is None else args.cpu]
+    if not set(args.cpus) <= os.sched_getaffinity(0):
+        parser.error("requested CPUs are not available")
+    if not 1 <= args.workers <= min(32, len(args.cpus)):
+        parser.error("workers must fit the selected CPU set and Box2D's worker limit")
+    if not 0 <= args.active_percent <= 100:
+        parser.error("active percent must be between 0 and 100")
     prefix = args.box2d_prefix.resolve(strict=True)
     env = os.environ.copy()
     for key in (
@@ -224,7 +256,7 @@ def main():
         metadata = {
             "host": host,
             "cpu": cpu_model(),
-            "pinned_cpu": args.cpu,
+            "pinned_cpus": args.cpus,
             "ocaml": text(["dune", "exec", "--", "ocamlc", "-version"], env),
             "dune": text(["dune", "--version"], env),
             "compiler": text([*compiler, "--version"], env),
@@ -237,7 +269,11 @@ def main():
             "library": str(library),
             "library_sha256": hashlib.sha256(library.read_bytes()).hexdigest(),
             "ocaml_profile": "release",
-            "workers": 1,
+            "workers": args.workers,
+            "active_percent": args.active_percent,
+            "movement_rows": {
+                count: count * args.active_percent // 100 for count in args.bodies
+            },
             "substeps": 4,
             "dt": "1/60",
             "seed": None,
