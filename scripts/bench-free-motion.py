@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure matched free motion or sparse movement with sleeping bodies."""
+"""Measure matched motion, sparse movement, or active stacks."""
 
 import argparse
 import csv
@@ -23,6 +23,14 @@ PHASES = (
     "application_ns",
     "total_ns",
 )
+STABILITY_FIELDS = (
+    "warm_drift_um",
+    "warm_height_um",
+    "warm_sine_ppm",
+    "end_drift_um",
+    "end_height_um",
+    "end_sine_ppm",
+)
 RUN_FIELDS = (
     "checksum",
     "box2d_warm_bytes",
@@ -38,6 +46,7 @@ RUN_FIELDS = (
     "copy_probe_calls",
     "copy_probe_bytes",
     "box2d_closed_bytes",
+    *STABILITY_FIELDS,
 )
 KEY = ("bodies", "mode", "run")
 
@@ -89,6 +98,7 @@ def read_run(executable, args, count, env):
             args.ticks,
             args.workers,
             args.active_percent,
+            args.scene,
         ],
         env,
         capture=True,
@@ -166,13 +176,18 @@ def main():
     affinity = parser.add_mutually_exclusive_group()
     affinity.add_argument("--cpu", type=int, help="single CPU (default 0)")
     affinity.add_argument("--cpus", type=cpu_list, help="comma-separated CPU set")
+    parser.add_argument("--scene", choices=("motion", "stacking"), default="motion")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--active-percent", type=int, default=100)
-    parser.add_argument("--bodies", type=int, nargs="+", default=[1000, 10000, 50000])
+    parser.add_argument("--bodies", type=int, nargs="+")
     parser.add_argument("--warmup", type=int, default=120)
     parser.add_argument("--ticks", type=int, default=1000)
     parser.add_argument("--runs", type=int, default=5)
     args = parser.parse_args()
+    if args.bodies is None:
+        args.bodies = (
+            [1000, 5000, 10000] if args.scene == "stacking" else [1000, 10000, 50000]
+        )
     if (
         min(args.bodies) < 1
         or max(args.bodies) > 100000
@@ -190,6 +205,8 @@ def main():
         parser.error("workers must fit the selected CPU set and Box2D's worker limit")
     if not 0 <= args.active_percent <= 100:
         parser.error("active percent must be between 0 and 100")
+    if args.scene == "stacking" and args.active_percent != 100:
+        parser.error("stacking requires every dynamic body to be active")
     prefix = args.box2d_prefix.resolve(strict=True)
     env = os.environ.copy()
     for key in (
@@ -269,6 +286,7 @@ def main():
             "library": str(library),
             "library_sha256": hashlib.sha256(library.read_bytes()).hexdigest(),
             "ocaml_profile": "release",
+            "scene": args.scene,
             "workers": args.workers,
             "active_percent": args.active_percent,
             "movement_rows": {
@@ -302,9 +320,11 @@ def main():
                         )
                         summary, rows = read_run(executable, args, count, env)
                         checksum = float(summary["checksum"])
+                        stability = tuple(int(summary[key]) for key in STABILITY_FIELDS)
+                        outcome = (checksum, stability)
                         if not math.isfinite(
                             checksum
-                        ) or checksum != reference.setdefault(count, checksum):
+                        ) or outcome != reference.setdefault(count, outcome):
                             raise ValueError(
                                 f"Fixture mismatch at {count} bodies in {mode}"
                             )

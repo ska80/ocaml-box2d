@@ -7,7 +7,9 @@ external counter : int -> int = "ocaml_box2d_bench_counter" [@@noalloc]
 
 external native_bytes : unit -> int = "ocaml_box2d_bench_native_bytes"
 
-let prepare world count active =
+type scene = Motion | Stacking
+
+let prepare_motion world count active =
   let shape = Shape.config () in
   let circle = Geometry.circle ~center:Vec2.zero ~radius:0.25 in
   let velocity = Vec2.v 1.5 0.25 in
@@ -33,6 +35,59 @@ let prepare world count active =
       if Body.is_awake body then failwith "Could not set the idle body asleep")
   done
 
+(* One static floor and columns of up to five boxes. Use binary-exact
+   dimensions and placements in both drivers. *)
+let stack_x i = 3. *. float (i / 5)
+
+let stack_rest_y i = 0.4375 +. (0.875 *. float (i mod 5))
+
+let stack_start_y i = stack_rest_y i +. (0.03125 *. float ((i mod 5) + 1))
+
+let prepare_stacks world count =
+  let columns = (count + 4) / 5 in
+  let half_span = 1.5 *. float (columns - 1) in
+  let floor =
+    Body.create world (Body.config ~position:(Vec2.v half_span (-0.25)) ())
+  in
+  let shape = Shape.config () in
+  ignore
+    (Shape.create floor shape
+       (Geometry.box ~half_width:(half_span +. 1.25) ~half_height:0.25));
+  let box = Geometry.box ~half_width:0.4375 ~half_height:0.4375 in
+  let ids = Hashtbl.create count in
+  for i = 0 to count - 1 do
+    let position = Vec2.v (stack_x i) (stack_start_y i) in
+    let body = Body.create world (Body.config ~kind:Dynamic ~position ()) in
+    ignore (Shape.create body shape box);
+    Hashtbl.add ids (Body.token body) i
+  done;
+  ids
+
+let stability ids buffer count =
+  let x = Move.x buffer and y = Move.y buffer in
+  let c = Move.cosine buffer and s = Move.sine buffer in
+  let tokens = Move.bodies buffer in
+  let seen = Array.make count false in
+  let drift = ref 0. and height_error = ref 0. and tilt = ref 0. in
+  for row = 0 to count - 1 do
+    let i = Hashtbl.find ids tokens.{row} in
+    if seen.(i) || c.{row} <= 0. then
+      failwith "Duplicate row or overturned box in the stack";
+    seen.(i) <- true;
+    drift := max !drift (Float.abs (x.{row} -. stack_x i));
+    height_error := max !height_error (Float.abs (y.{row} -. stack_rest_y i));
+    tilt := max !tilt (Float.abs s.{row})
+  done;
+  if !drift > 0.1 || !height_error > 0.05 || !tilt > 0.05 then
+    failwith
+      (Printf.sprintf
+         "Unstable stack: drift %.6f m, height error %.6f m, tilt sine %.6f"
+         !drift !height_error !tilt);
+  (* Preserve the measured maxima, rounded up to the indicated units. *)
+  List.map
+    (fun value -> int_of_float (ceil (value *. 1e6)))
+    [ !drift; !height_error; !tilt ]
+
 let process buffer count =
   let x = Move.x buffer and y = Move.y buffer in
   let cosine = Move.cosine buffer and sine = Move.sine buffer in
@@ -48,36 +103,60 @@ let process buffer count =
   !sum
 
 let () =
-  let count, warmup, ticks, workers, active_percent =
+  let count, warmup, ticks, workers, active_percent, scene =
     match Sys.argv with
-    | [| _; n; warm; ticks; workers; active_percent |] ->
+    | [| _; n; warm; ticks; workers; active_percent; scene |] ->
+        let scene =
+          match scene with
+          | "motion" -> Motion
+          | "stacking" -> Stacking
+          | _ -> invalid_arg "Unknown benchmark scene"
+        in
         ( int_of_string n,
           int_of_string warm,
           int_of_string ticks,
           int_of_string workers,
-          int_of_string active_percent )
+          int_of_string active_percent,
+          scene )
     | _ ->
         invalid_arg
           "Use free_motion <bodies> <warmup ticks> <measured ticks> <workers> \
-           <active percent>"
+           <active percent> <scene>"
   in
   if
     count < 1 || count > 100_000 || warmup < 2 || ticks < 1 || ticks > 100_000
     || active_percent < 0 || active_percent > 100
   then invalid_arg "Unsupported benchmark sizes";
+  if scene = Stacking && active_percent <> 100 then
+    invalid_arg "Stacking requires every dynamic body to be active";
   let active = count * active_percent / 100 in
+  let gravity =
+    match scene with
+    | Motion -> Vec2.zero
+    | Stacking -> Vec2.v 0. (-10.)
+  in
   let config =
-    World.config ~workers ~gravity:Vec2.zero ~sleep:(active < count)
-      ~continuous:false ()
+    World.config ~workers ~gravity ~sleep:(active < count) ~continuous:false ()
   in
   let native = Array.make ticks 0 and capture = Array.make ticks 0 in
   let step_total = Array.make ticks 0 and transfer = Array.make ticks 0 in
   let application = Array.make ticks 0 and total = Array.make ticks 0 in
-  let checksum, summary =
+  let checksum, summary, quality =
     World.with_world config (fun world ->
-        prepare world count active;
+        let stack_ids =
+          match scene with
+          | Motion ->
+              prepare_motion world count active;
+              None
+          | Stacking -> Some (prepare_stacks world count)
+        in
         let start = clock () in
         let destination = Move.create ~capacity:active in
+        let check_stability () =
+          match stack_ids with
+          | None -> [ -1; -1; -1 ]
+          | Some ids -> stability ids destination count
+        in
         let caller_alloc = clock () - start in
         let copy () =
           match Move.copy_into world destination with
@@ -90,6 +169,7 @@ let () =
           copy ();
           ignore (process destination active)
         done;
+        let warm_quality = check_stability () in
         let warm_bytes = native_bytes () in
         let grows = counter 2
         and stage_bytes = counter 3
@@ -117,6 +197,7 @@ let () =
         let loop_bytes = int_of_float (Gc.allocated_bytes () -. before_bytes) in
         let after = Gc.quick_stat () in
         let end_bytes = native_bytes () in
+        let end_quality = check_stability () in
         if counter 2 <> grows then failwith "Snapshot grew during measurement";
         for i = 0 to ticks - 1 do
           if
@@ -148,9 +229,10 @@ let () =
             after.compactions - before.compactions;
             probes;
             copy_bytes;
-          ] ))
+          ],
+          warm_quality @ end_quality ))
   in
-  let summary = summary @ [ native_bytes () ] in
+  let summary = summary @ [ native_bytes () ] @ quality in
   Printf.printf "summary,%.17g,%s\n" checksum
     (String.concat "," (List.map string_of_int summary));
   for i = 0 to ticks - 1 do

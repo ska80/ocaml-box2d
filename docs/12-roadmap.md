@@ -72,7 +72,8 @@ workers with a direct C run. The [seeded property tests](32-m4-property-tests.md
 lifetimes, geometry, and buffer boundaries. The [free-motion
 benchmark](33-m4-free-motion-benchmark.md) records matched C and OCaml timing and copy
 allocation. The [sleeping and worker-count cases](34-m4-sleeping-and-workers.md) measure sparse
-movement and scaling. Beads epic `ocaml-box2d-m4` tracks the remaining qualification work.
+movement and scaling. The [stacking benchmark](35-m4-stacking-benchmark.md) measures solver cost and
+checks stability. Beads epic `ocaml-box2d-m4` tracks the remaining qualification work.
 
 ## M5: Lamplane adapter (external project)
 

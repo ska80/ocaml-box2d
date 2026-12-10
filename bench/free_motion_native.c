@@ -75,7 +75,17 @@ static void reserve(buffer* bank, size_t count, growth* warm) {
     warm->bytes += bytes;
 }
 
-static void prepare(b2WorldId world, int count, int active, box2d_registry* registry) {
+static void register_body(box2d_registry* registry, b2BodyId id, int i) {
+    /* Equivalent local identities, without inspecting Box2D's ID layout.
+       Use the same native-key index as the binding for a matched copy. */
+    require(box2d_registry_reserve(registry), "Could not reserve the C identity registry");
+    box2d_entry* entry = malloc(sizeof(*entry));
+    require(entry != NULL, "Could not reserve a C identity");
+    *entry = (box2d_entry){.token = (uint64_t)i + 1, .native_id = b2StoreBodyId(id)};
+    require(box2d_registry_insert(registry, entry), "Duplicate C body identity");
+}
+
+static void prepare_motion(b2WorldId world, int count, int active, box2d_registry* registry) {
     b2ShapeDef shape  = b2DefaultShapeDef();
     b2Circle   circle = {.center = b2Vec2_zero, .radius = 0.25f};
     for (int i = 0; i < count; ++i) {
@@ -97,14 +107,73 @@ static void prepare(b2WorldId world, int count, int active, box2d_registry* regi
             b2Body_SetAwake(id, false);
             require(!b2Body_IsAwake(id), "Could not set the idle C body asleep");
         }
-        /* Equivalent local identities, without inspecting Box2D's ID layout.
-           Use the same native-key index as the binding for a matched copy. */
-        require(box2d_registry_reserve(registry), "Could not reserve the C identity registry");
-        box2d_entry* entry = malloc(sizeof(*entry));
-        require(entry != NULL, "Could not reserve a C identity");
-        *entry = (box2d_entry){.token = (uint64_t)i + 1, .native_id = b2StoreBodyId(id)};
-        require(box2d_registry_insert(registry, entry), "Duplicate C body identity");
+        register_body(registry, id, i);
     }
+}
+
+static double stack_x(int i) {
+    return 3.0 * (double)(i / 5);
+}
+static double stack_rest_y(int i) {
+    return 0.4375 + 0.875 * (double)(i % 5);
+}
+static double stack_start_y(int i) {
+    return stack_rest_y(i) + 0.03125 * (double)(i % 5 + 1);
+}
+
+static void prepare_stacks(b2WorldId world, int count, box2d_registry* registry) {
+    int       column_count = (count + 4) / 5;
+    float     half_span    = 1.5f * (float)(column_count - 1);
+    b2BodyDef floor_def    = b2DefaultBodyDef();
+    floor_def.position     = (b2Pos){half_span, -0.25f};
+    floor_def.rotation     = b2MakeRot(0.0f);
+    b2BodyId floor         = b2CreateBody(world, &floor_def);
+    require(B2_IS_NON_NULL(floor), "Could not create the stack floor");
+    b2ShapeDef shape     = b2DefaultShapeDef();
+    b2Polygon  floor_box = b2MakeBox(half_span + 1.25f, 0.25f);
+    require(B2_IS_NON_NULL(b2CreatePolygonShape(floor, &shape, &floor_box)),
+            "Could not create the stack floor shape");
+    b2Polygon box = b2MakeBox(0.4375f, 0.4375f);
+    for (int i = 0; i < count; ++i) {
+        b2BodyDef def = b2DefaultBodyDef();
+        def.type      = b2_dynamicBody;
+        def.position  = (b2Pos){(float)stack_x(i), (float)stack_start_y(i)};
+        def.rotation  = b2MakeRot(0.0f);
+        b2BodyId id   = b2CreateBody(world, &def);
+        require(B2_IS_NON_NULL(id), "Could not create a stack body");
+        require(B2_IS_NON_NULL(b2CreatePolygonShape(id, &shape, &box)),
+                "Could not create a stack box");
+        register_body(registry, id, i);
+    }
+}
+
+typedef struct {
+    int drift_um, height_um, sine_ppm;
+} stability;
+
+static stability check_stability(bool stacking, buffer b, int count) {
+    if (!stacking) return (stability){-1, -1, -1};
+    columns data = split(b);
+    bool*   seen = calloc((size_t)count, sizeof(*seen));
+    require(seen != NULL, "Could not allocate stack validation array");
+    double drift = 0.0, height = 0.0, tilt = 0.0;
+    for (int row = 0; row < count; ++row) {
+        int64_t token = data.bodies[row];
+        require(token > 0 && token <= count, "Unknown stack row");
+        int i = (int)token - 1;
+        require(!seen[i] && data.cosine[row] > 0.0f, "Duplicate row or overturned C box");
+        seen[i] = true;
+        drift   = fmax(drift, fabs((double)data.x[row] - stack_x(i)));
+        height  = fmax(height, fabs((double)data.y[row] - stack_rest_y(i)));
+        tilt    = fmax(tilt, fabs((double)data.sine[row]));
+    }
+    free(seen);
+    if (drift > 0.1 || height > 0.05 || tilt > 0.05) {
+        fprintf(stderr, "Unstable C stack: drift %.6f m, height error %.6f m, tilt sine %.6f\n",
+                drift, height, tilt);
+        exit(EXIT_FAILURE);
+    }
+    return (stability){(int)ceil(drift * 1e6), (int)ceil(height * 1e6), (int)ceil(tilt * 1e6)};
 }
 
 static void capture(b2WorldId world, const box2d_registry* registry, int count, int sequence,
@@ -137,7 +206,7 @@ static void capture(b2WorldId world, const box2d_registry* registry, int count, 
     b2JointEvents   joints   = b2World_GetJointEvents(world);
     require(sensors.beginCount == 0 && sensors.endCount == 0 && contacts.beginCount == 0 &&
                 contacts.endCount == 0 && contacts.hitCount == 0 && joints.count == 0,
-            "Free motion should have only movement events");
+            "This benchmark should have only movement events");
     next->metadata[0] = count;
     next->metadata[1] = 1;
     next->metadata[2] = sequence;
@@ -171,13 +240,16 @@ static double process(buffer b) {
 }
 
 int main(int argc, char** argv) {
-    require(argc == 6, "Use free_motion_native <bodies> <warmup ticks> <measured ticks> <workers> "
-                       "<active percent>");
-    int       count   = argument(argv[1], 1, 100000);
-    int       warmup  = argument(argv[2], 2, 100000);
-    int       ticks   = argument(argv[3], 1, 100000);
-    int       workers = argument(argv[4], 1, B2_MAX_WORKERS);
-    int       active  = count * argument(argv[5], 0, 100) / 100;
+    require(argc == 7, "Use free_motion_native <bodies> <warmup ticks> <measured ticks> <workers> "
+                       "<active percent> <scene>");
+    int  count    = argument(argv[1], 1, 100000);
+    int  warmup   = argument(argv[2], 2, 100000);
+    int  ticks    = argument(argv[3], 1, 100000);
+    int  workers  = argument(argv[4], 1, B2_MAX_WORKERS);
+    int  active   = count * argument(argv[5], 0, 100) / 100;
+    bool stacking = strcmp(argv[6], "stacking") == 0;
+    require(stacking || strcmp(argv[6], "motion") == 0, "Unknown benchmark scene");
+    require(!stacking || active == count, "Stacking requires every dynamic body to be active");
     b2Version version = b2GetVersion();
     require(version.major == 3 && version.minor == 2 && version.revision == 0 &&
                 !b2IsDoublePrecision(),
@@ -187,26 +259,31 @@ int main(int argc, char** argv) {
     require(samples != NULL, "Could not allocate samples");
     b2WorldDef def       = b2DefaultWorldDef();
     def.workerCount      = workers;
-    def.gravity          = b2Vec2_zero;
+    def.gravity          = (b2Vec2){0.0f, stacking ? -10.0f : 0.0f};
     def.enableSleep      = active < count;
     def.enableContinuous = false;
     b2WorldId world      = b2CreateWorld(&def);
     require(B2_IS_NON_NULL(world), "Could not create the C world");
     box2d_registry registry = {0};
-    prepare(world, count, active, &registry);
+    if (stacking)
+        prepare_stacks(world, count, &registry);
+    else
+        prepare_motion(world, count, active, &registry);
     buffer   banks[2]    = {0};
     uint64_t start       = perf_now_ns();
     buffer   destination = {.capacity = (size_t)active};
     if (active > 0) destination.storage = malloc((size_t)active * ROW_BYTES);
     uint64_t caller_alloc = perf_now_ns() - start;
     require(active == 0 || destination.storage != NULL, "Could not allocate the C output buffer");
-    growth warm       = {0};
-    size_t warm_bytes = 0, grows = 0;
-    double checksum = 0.0;
+    growth    warm       = {0};
+    size_t    warm_bytes = 0, grows = 0;
+    double    checksum     = 0.0;
+    stability warm_quality = {0};
     for (int i = 0; i < warmup + ticks; ++i) {
         if (i == warmup) {
-            warm_bytes = b2GetByteCount();
-            grows      = warm.count;
+            warm_quality = check_stability(stacking, destination, count);
+            warm_bytes   = b2GetByteCount();
+            grows        = warm.count;
         }
         uint64_t t0 = perf_now_ns();
         b2World_Step(world, (float)(1.0 / 60.0), 4);
@@ -224,15 +301,19 @@ int main(int argc, char** argv) {
                 (sample){native_end - t0, t1 - native_end, t1 - t0, t2 - t1, t3 - t2, t3 - t0};
         }
     }
-    size_t end_bytes = b2GetByteCount();
+    size_t    end_bytes   = b2GetByteCount();
+    stability end_quality = check_stability(stacking, destination, count);
     require(warm.count == grows, "The C movement banks grew during the timed loop");
     free(destination.storage);
     free(banks[0].storage);
     free(banks[1].storage);
     box2d_registry_clear(&registry);
     b2DestroyWorld(world);
-    printf("summary,%.17g,%zu,%zu,%zu,%zu,%" PRIu64 ",%" PRIu64 ",0,0,0,0,0,0,%zu\n", checksum,
-           warm_bytes, end_bytes, grows, warm.bytes, warm.ns, caller_alloc, b2GetByteCount());
+    printf("summary,%.17g,%zu,%zu,%zu,%zu,%" PRIu64 ",%" PRIu64
+           ",0,0,0,0,0,0,%zu,%d,%d,%d,%d,%d,%d\n",
+           checksum, warm_bytes, end_bytes, grows, warm.bytes, warm.ns, caller_alloc,
+           b2GetByteCount(), warm_quality.drift_um, warm_quality.height_um, warm_quality.sine_ppm,
+           end_quality.drift_um, end_quality.height_um, end_quality.sine_ppm);
     for (int i = 0; i < ticks; ++i) {
         sample s = samples[i];
         printf("%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 "\n",
