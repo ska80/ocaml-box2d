@@ -4,7 +4,7 @@
 
 BUILD-01. Use the Dune executable on `PATH` and keep the toolchain and dependencies in `dune.lock/`.
 Use Dune to build them without an Opam switch. Pin OCaml 5.5.2 in the reference lock directory.
-Target OCaml 5.5 or later within OCaml 5.x and Dune 3.25 or later. Keep native C stubs.
+Require OCaml 5.5.2 or later within OCaml 5.x and Dune 3.25 or later. Keep native C stubs.
 
 BUILD-02. Use `dune-configurator` and `pkg-config` to find Box2D. Do not hard-code include or
 library paths. Accept user search paths through the standard environment variables. If the workspace
@@ -53,9 +53,8 @@ so CI does not need a separate compiler switch.
 
 | Job | Required for 0.1 |
 | --- | --- |
-| Linux x86-64, OCaml 5.5, GCC | Yes |
 | Linux x86-64, OCaml 5.5.2, GCC | Yes |
-| Linux x86-64, reference OCaml, Clang | Yes |
+| Linux x86-64, OCaml 5.5.2, Clang | Yes |
 | Linux native and bytecode consumer smoke tests | Yes |
 | Native assertions and sanitizer tests | Yes |
 | Wrong ABI and wrong version rejection | Yes |

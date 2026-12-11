@@ -7,8 +7,8 @@ internal shape. The library exposes Box2D behavior through typed OCaml interface
 
 SCOPE-01. The binding must work without SDL, Lamplane, a window or a graphics device.
 
-SCOPE-02. The reference environment must use OCaml 5.5.2, Dune 3.25 or later and Box2D 3.2.0. OCaml
-5.5 is the proposed minimum.
+SCOPE-02. The reference environment must use OCaml 5.5.2, Dune 3.25 or later and Box2D 3.2.0. The
+minimum supported OCaml version is 5.5.2.
 
 SCOPE-03. The first release must support the single-precision Box2D ABI on 64-bit Linux
 x86-64. Other platforms require separate qualification.

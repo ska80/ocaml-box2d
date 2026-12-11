@@ -77,7 +77,7 @@ jobs:
           dune build @all
           dune runtest
           dune build @install
-          sh scripts/installed-consumers.sh
+          env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH sh scripts/installed-consumers.sh
       - name: Reject incompatible headers and libraries
         if: matrix.ocaml == '5.5.2' && matrix.cc == 'gcc' && matrix.variant == 'release'
         run: |

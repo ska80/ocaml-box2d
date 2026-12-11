@@ -25,7 +25,7 @@ There is no opam release yet. Matched performance tests and release qualificatio
 
 | Dependency | Supported baseline |
 | --- | --- |
-| OCaml | 5.5 or later within the 5.x series |
+| OCaml | 5.5.2 or later within the 5.x series |
 | Reference compiler | OCaml 5.5.2 |
 | Dune | 3.25 or later |
 | Box2D | Exactly 3.2.0, single precision |
